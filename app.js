@@ -333,7 +333,7 @@ const SLIDES = [
     section: `MDP Foundations`,
     shortTitle: `The environment`,
     kicker: `Basics · 1 / 12`,
-    title: `The environment: where the agent ACTSSS`,
+    title: `The environment: where the agent acts`,
     lead: `Reinforcement learning models sequential decision-making as a continuous loop between a decision-maker and an external world.`,
     bullets: [
       `<strong>Agent &amp; Environment:</strong> The <strong>agent</strong> chooses actions; the <strong>environment</strong> (everything outside the agent's direct control) responds with the next <strong>state</strong> and a scalar <strong>reward</strong>.`,
