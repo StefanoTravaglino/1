@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="artifact-type" content="narrative">
+    <meta name="design-style" content="vitals">
+    <title>RL Workshop · Basics — Interactive MDP &amp; Q-Learning Guide</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="[suspicious link removed]" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <div class="workshop-shell">
+        <header class="topbar">
+            <div class="topbar-inner">
+                <div class="brand-group">
+                    <h1 class="brand-title">RL Workshop · Basics</h1>
+                    <span class="brand-sub">Sequential Decisions, Bellman Equations &amp; Q-Learning</span>
+                </div>
+                <div class="topbar-meta">
+                    <span class="chip info" id="section-chip">MDP Foundations</span>
+                    <span class="chip" id="header-counter">1 / 12</span>
+                    <span class="kbd-hint" aria-label="Keyboard shortcut">← / → keys</span>
+                </div>
+            </div>
+        </header>
+
+        <main class="stage-wrap">
+            <section class="slide-card" id="slide-card" aria-live="polite">
+                <div class="slide-theory" id="slide-theory"></div>
+                <aside class="grid-panel" id="grid-panel" aria-label="Interactive 5 by 5 Grid World"></aside>
+            </section>
+        </main>
+
+        <nav class="dot-nav" id="dot-nav" aria-label="Slide dot navigation"></nav>
+
+        <footer class="bottom-nav">
+            <div class="bottom-nav-inner">
+                <button type="button" class="btn nav-btn" id="btn-prev" onclick="prevSlide()">← Previous</button>
+                <div class="nav-center">
+                    <span class="nav-counter" id="nav-counter">1 / 12 · The environment</span>
+                    <div class="progress-track" aria-hidden="true">
+                        <div class="progress-fill" id="progress-fill" style="width: 8.33%;"></div>
+                    </div>
+                </div>
+                <button type="button" class="btn primary nav-btn" id="btn-next" onclick="nextSlide()">Next →</button>
+            </div>
+        </footer>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
