@@ -1,0 +1,168 @@
+================================================================================
+RL WORKSHOP · BASICS — CONTENT & MATHEMATICAL REVISIONS SUMMARY
+(Comparison between the original 11 slides and the revised 13-slide deck)
+================================================================================
+
+1. GENERAL CONTENT & PEDAGOGICAL CHANGES
+--------------------------------------------------------------------------------
+- Strict separation between general MDP theory and Grid World specifics:
+  * Removed Grid World details from general definitions (Slides 1, 3, 4, 5) and
+    placed all concrete example specifications in the Grid World panel.
+- Consistent mathematical notation throughout the entire deck:
+  * Uppercase letters strictly for random variables (S_t, A_t, R_{t+1}, G_t)
+    and lowercase letters for realized values (s, a, r, s').
+  * Always indexes the reward emitted after action A_t in state S_t as R_{t+1}.
+- Revised deck structure (11 slides -> 13 slides):
+  * Removed the original Slide 11/11 ("The full algorithm" 5-step text list).
+  * Split the original Slide 8/11 ("The Bellman equation") into two distinct
+    slides: Slide 8 (Bellman expectation equations) and Slide 9 (Bellman
+    optimality equations).
+  * Added two new concluding slides (Slides 12 and 13) comparing Dynamic
+    Programming and Reinforcement Learning after introducing Q-learning and
+    exploration.
+
+================================================================================
+2. SLIDE-BY-SLIDE CONTENT CHANGES (ORIGINAL 1/11–11/11 VS. REVISED 1/13–13/13)
+================================================================================
+
+SLIDE 1 / 13 (vs. original 1/11 — The environment: where the agent acts)
+- Replaced informal wording ("situation / action / reward") with formal
+  agent–environment interaction notation: (S_t, A_t) -> (R_{t+1}, S_{t+1}).
+- Added the classic closed-loop Agent <-> Environment interaction diagram
+  (Action A_t, State S_t / S_{t+1}, Reward R_t / R_{t+1} across a time-step
+  boundary).
+
+SLIDE 2 / 13 (vs. original 2/11 — How the agent learns: trial and reward)
+- Grouped (R_{t+1}, S_{t+1}) in parentheses in the interaction trajectory
+  sequence to emphasize that reward and next state are produced jointly by the
+  environment.
+- Clarified that rewards come from an external environment rule defining the
+  task objective (never chosen or altered by the agent) and that the agent
+  learns by interacting directly with the environment to maximize cumulative
+  reward.
+
+SLIDE 3 / 13 (vs. original 3/11 — States, actions and the Markov property)
+- Formulated general, example-independent definitions of the state space S and
+  action space A(s), moving all Grid World specifics (22 accessible cells, 3
+  walls, 4 moves) to the Grid World example side.
+- Corrected the Markov property formula to include BOTH next state S_{t+1} and
+  reward R_{t+1} jointly:
+  P(S_{t+1}, R_{t+1} | S_t, A_t) = P(S_{t+1}, R_{t+1} | S_0, A_0, ..., S_t, A_t)
+  (R_{t+1} was missing in the original slide).
+
+SLIDE 4 / 13 (vs. original 4/11 — Transitions and rewards: how the environment answers)
+- Completed the one-step dynamics equation explicitly:
+  p(s', r | s, a) = P(S_{t+1} = s', R_{t+1} = r | S_t = s, A_t = a)
+  (previously only the symbol p(s', r | s, a) appeared).
+- Added a precise "Known vs. unknown model" distinction:
+  * When the complete dynamics p(s', r | s, a) are known (on a finite, tractable
+    MDP), optimal values can be computed directly via Dynamic Programming (DP)
+    without sampling.
+  * When p(s', r | s, a) is unknown, model-free Reinforcement Learning (RL)
+    learns directly from sampled interactions with the environment.
+- Removed noisy/slip transition details from the general theory and moved the
+  deterministic Grid World transition and reward rules (r in {+1, -1, -0.04})
+  entirely to the example side.
+
+SLIDE 5 / 13 (vs. original 5/11 — Return and discount: rewards over time)
+- Restricted the return definition strictly to episodic (finite-horizon) tasks
+  ending at final step T, removing the infinite-horizon ambiguity:
+  G_t = R_{t+1} + γ R_{t+2} + ... + γ^{T-t-1} R_T = sum_{k=0}^{T-t-1} γ^k R_{t+k+1}
+  with γ in [0, 1].
+- Removed the Grid World numerical example from the general theory bullets.
+
+SLIDE 6 / 13 (vs. original 6/11 — Policy: the agent's rule of behaviour)
+- Explicitly separated the notation of stochastic policies
+  π(a | s) = P(A_t = a | S_t = s) and deterministic policies π(s) = a.
+
+SLIDE 7 / 13 (vs. original 7/11 — Value functions: how good is a state or an action?)
+- Standardized superscript notation V^π(s) and Q^π(s, a) consistently across all
+  bullets and equations.
+- Added the intuitive interpretation of both functions:
+  * V^π(s): "How good is it to be in state s if I keep following π?"
+  * Q^π(s, a): "What happens if I try action a right now, then return to π?"
+- Added the explicit relationship V^π(s) = sum_a π(a | s) Q^π(s, a).
+- Removed the premature introduction of V* and Q* (moved to Slide 9).
+- Evaluated the Grid World example under an ε-greedy policy (80% optimal, 20%
+  random) rather than optimal values, so policy evaluation under a fixed π is
+  distinct from optimality.
+
+SLIDE 8 / 13 (NEW — not in the original deck — The Bellman expectation equations)
+- Added a dedicated slide covering the Bellman expectation equations for a fixed
+  policy π, for BOTH V^π(s) and Q^π(s, a) (the original deck skipped directly to
+  the optimality equation for Q*).
+- Presents the equations first, followed by their interpretation:
+  * V^π(s) = E_π[R_{t+1} + γ V^π(S_{t+1}) | S_t = s]
+           = sum_a π(a | s) sum_{s', r} p(s', r | s, a) [r + γ V^π(s')]
+  * Q^π(s, a) = E_π[R_{t+1} + γ Q^π(S_{t+1}, A_{t+1}) | S_t = s, A_t = a]
+              = sum_{s', r} p(s', r | s, a) [r + γ sum_{a'} π(a' | s') Q^π(s', a')]
+- Includes explicit one-step Bellman expectation checks on the Grid World for
+  both V^π(s) and Q^π(s, a).
+
+SLIDE 9 / 13 (revised from original 8/11 — The Bellman optimality equations)
+- Presents BOTH Bellman optimality equations, placing V*(s) as the central result
+  alongside Q*(s, a), each written in BOTH expectation form and expanded sum
+  form with explicit action domain a in A(s):
+  * V*(s) = max_{a in A(s)} E[R_{t+1} + γ V*(S_{t+1}) | S_t = s, A_t = a]
+          = max_{a in A(s)} sum_{s', r} p(s', r | s, a) [r + γ V*(s')]
+  * Q*(s, a) = E[R_{t+1} + γ max_{a' in A(S_{t+1})} Q*(S_{t+1}, a') | S_t = s, A_t = a]
+             = sum_{s', r} p(s', r | s, a) [r + γ max_{a' in A(s')} Q*(s', a')]
+- Clarified two key mathematical points:
+  * V*(s) represents the maximum expected cumulative reward over the remaining
+    horizon (not a single period).
+  * The operator max_{a in A(s)} optimizes over available actions before
+    uncertainty resolves, not over realized future outcomes.
+- Explicitly stated the exact relations connecting V*, Q*, and π*:
+  V*(s) = max_{a in A(s)} Q*(s, a),
+  Q*(s, a) = sum_{s', r} p(s', r | s, a) [r + γ V*(s')],
+  π*(s) in argmax_{a in A(s)} Q*(s, a).
+- Moved Value Iteration out of this slide and into Slide 12 (DP vs. RL).
+
+SLIDE 10 / 13 (revised from original 9/11 — Q-learning: learn from one observed step)
+- Aligned the Q-learning update equation with random-variable notation used
+  throughout the deck:
+  Q(S_t, A_t) <- Q(S_t, A_t) + α [R_{t+1} + γ max_a Q(S_{t+1}, a) - Q(S_t, A_t)].
+- Added the conceptual explanation behind Q-learning:
+  * Off-policy TD control: Q directly approximates Q* independent of the
+    behavior policy generating transitions.
+  * One-step bootstrapping without waiting for episode termination.
+  * Explicit terminal-state boundary condition: max_a Q(S_{t+1}, a) = 0 when
+    S_{t+1} is terminal.
+  * Convergence intuition as long as all state–action pairs continue to be
+    visited and updated.
+
+SLIDE 11 / 13 (revised from original 10/11 — Exploration and the settings α, γ, ε)
+- Formalized the ε-greedy rule in piecewise mathematical form using A_t and
+  A(S_t).
+- Explicitly separated algorithm hyperparameters (α, ε — controlling learning
+  speed and exploration) from the problem definition (γ — part of the return
+  objective itself, where changing γ changes the optimal policy π*).
+
+SLIDE 12 / 13 (NEW — not in the original deck — Dynamic Programming vs. Reinforcement Learning)
+- Added a dedicated comparison slide placed after Q-learning:
+  * Explains how DP turns the Bellman optimality equation into a recursive
+    update rule (e.g., Value Iteration) when p(s', r | s, a) is known:
+    V_{k+1}(s) = max_a sum_{s', r} p(s', r | s, a) [r + γ V_k(s')].
+  * Explains why recursive Bellman updates converge via the Banach fixed-point
+    theorem (the Bellman optimality operator is a γ-contraction in the max-norm,
+    shrinking ||V_k - V*||_inf at every sweep to the unique fixed point V*).
+  * Contrasts this directly with model-free RL (Q-learning), which preserves the
+    same Bellman logic but updates incrementally from experienced transitions
+    (S_t, A_t, R_{t+1}, S_{t+1}).
+- Grid World example explicitly shows each sweep's 4-action backup calculation,
+  the resulting max V_k(s), the contraction error max |V_k - V*|, and fixed-point
+  convergence (|V_k - V_{k-1}| = 0).
+
+SLIDE 13 / 13 (NEW — not in the original deck — One update step: Value Iteration vs. Q-learning)
+- Added a dedicated slide zooming into ONE individual update step at the same
+  state s starting from the same intermediate value estimates V_old:
+  * DP (1 Value Iteration step): uses the known transition probabilities
+    p(s', r | s, a) and rewards across all 4 actions in A(s), averages over all
+    possible next outcomes, and directly replaces V(s) with the maximum.
+  * RL (1 Q-learning step): uses no model, executes one chosen action A_t,
+    observes one realized outcome (R_{t+1}, S_{t+1}), leaves the other 3 actions
+    untouched, and updates only Q(S_t, A_t) incrementally by step size α.
+- Explicitly displays the underlying transition probabilities p(s', r | s, a)
+  (supporting both deterministic p = 1 and stochastic 80/10/10 dynamics) right
+  above the side-by-side single-step numerical updates for DP and RL.
+================================================================================
