@@ -18,6 +18,15 @@ const ACTIONS = [
 // Shortest deterministic path from s20 to s4 (8 transitions -> gamma^7 on +1)
 const SAMPLE_PATH_TO_GOAL = [20, 15, 10, 5, 0, 1, 2, 3, 4];
 
+// Clean mid-learning value snapshot for Slide 13 (1-step DP vs RL comparison)
+const SNAPSHOT_V = [
+  0.05, 0.10, 0.20, 1.00, 0.00,
+  0.00, 0.05, 0.00, 0.60, 1.00,
+  0.00, 0.00, 0.00, 0.30, 0.00,
+  0.00, 0.00, 0.00, 0.15, 0.05,
+  0.00, 0.00, 0.05, 0.10, 0.05
+];
+
 const appState = {
   slideIndex: 0,
   agentPos: START,
@@ -34,16 +43,19 @@ const appState = {
   // Slide 6 toggle: deterministic vs stochastic
   policyMode: `deterministic`,
 
-  // Slide 7 & 8a: V^pi / Q^pi mode
+  // Slide 7, 8 & 9 view toggles
   valueMode: `V`,
+  bellmanExpMode: `V`,
+  optViewMode: `V`,
   evalPolicyKind: `optimal_soft`, // 'random' | 'optimal_soft'
 
-  // Slide 8b: Value iteration state
+  // Slide 12: Value iteration state
   viK: 0,
   viQ: createZeroQTable(),
+  viPrevQ: createZeroQTable(),
 
-  // Slide 9: DP vs RL comparison
-  dpVsRlMode: `compare`,
+  // Slide 10: DP vs RL toggle ('dp' | 'rl')
+  dpVsRlMode: `dp`,
   dpSweeps: 0,
   rlSampleCount: 0,
 
@@ -55,7 +67,13 @@ const appState = {
   qlLastUpdate: null,
   qlAgentPos: START,
   qlEpisodeReturn: 0.0,
-  qlStepsInEp: 0
+  qlStepsInEp: 0,
+
+  // Slide 13: 1-step DP vs RL comparison state
+  cmpState: 2,
+  cmpAction: 1,
+  cmpStochastic: false,
+  cmpSampledOutcome: null
 };
 
 function createZeroQTable() {
@@ -336,21 +354,53 @@ const SLIDES = [
     title: `The environment: where the agent acts`,
     lead: `Reinforcement learning models sequential decision-making as a continuous loop between a decision-maker and an external world.`,
     bullets: [
-      `<strong>Agent &amp; Environment:</strong> The <strong>agent</strong> chooses actions; the <strong>environment</strong> (everything outside the agent's direct control) responds with the next <strong>state</strong> and a scalar <strong>reward</strong>.`,
-      `<strong>Consistent random-variable notation:</strong> We use uppercase letters (<span class="math-var">S<sub>t</sub></span>, <span class="math-var">A<sub>t</sub></span>, <span class="math-var">R<sub>t+1</sub></span>) for random variables at time step <span class="math-var">t</span>.`,
-      `<strong>Realized values:</strong> We use lowercase letters (<span class="math-var">s</span>, <span class="math-var">a</span>, <span class="math-var">r</span>, <span class="math-var">s′</span>) for concrete outcomes observed in a specific step.`,
-      `<strong>Grid World preview:</strong> On the right, the agent starts at <span class="math-mono">s20</span>, avoids walls and the <span class="math-mono">−1</span> trap (<span class="math-mono">s14</span>), and seeks the <span class="math-mono">+1</span> goal (<span class="math-mono">s4</span>).`
+      `<strong>Agent &amp; Environment:</strong> The <strong>agent</strong> is the learner and decision-maker; the <strong>environment</strong> comprises everything outside the agent's direct control that it interacts with.`,
+      `<strong>Continuous interaction loop:</strong> At each discrete time step <span class="math-var">t</span> = 0, 1, 2, …, the agent observes state <span class="math-var">S<sub>t</sub></span>, selects an action <span class="math-var">A<sub>t</sub></span>, and receives a scalar reward <span class="math-var">R<sub>t+1</sub></span> together with the next state <span class="math-var">S<sub>t+1</sub></span>.`,
+      `<strong>Goal over time:</strong> The agent aims to maximize cumulative reward over the full course of interaction, not merely the next immediate step.`
     ],
-    formulaLabel: `Agent–Environment Interaction Interface`,
+    formulaLabel: `Agent–Environment Interaction Loop`,
     formulaHtml: `
-          (<span class="math-var">S<sub>t</sub></span>, <span class="math-var">A<sub>t</sub></span>)
-          <span class="math-op">→</span>
-          (<span class="math-var">R<sub>t+1</sub></span>, <span class="math-var">S<sub>t+1</sub></span>)
-          <span style="margin-left:1.1rem; color:var(--on-surface-variant); font-size:0.95rem;">
-            realized as (<span class="math-var">s</span>, <span class="math-var">a</span>) → (<span class="math-var">r</span>, <span class="math-var">s′</span>)
-          </span>
-        `,
-    formulaLegend: `<strong>Capital vs. lowercase:</strong> <span class="math-var">S<sub>t</sub>, A<sub>t</sub>, R<sub>t+1</sub></span> denote random variables before an outcome occurs; <span class="math-var">s, a, r, s′</span> denote the realized state, action, reward, and next state.`
+          <svg class="loop-diagram-svg" viewBox="0 0 480 214" role="img" aria-label="Agent and Environment interaction loop showing Action A_t, Reward R_t and R_{t+1}, and State S_t and S_{t+1}">
+            <defs>
+              <marker id="loop-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="var(--on-surface)" />
+              </marker>
+              <marker id="loop-arrow-primary" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="var(--primary)" />
+              </marker>
+            </defs>
+
+            <!-- Agent Box -->
+            <rect x="195" y="14" width="120" height="44" rx="8" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <text x="255" y="41" text-anchor="middle" font-family="var(--font-headline)" font-size="15" font-weight="800" fill="var(--on-surface)">Agent</text>
+
+            <!-- Environment Box -->
+            <rect x="185" y="154" width="140" height="44" rx="8" fill="var(--background)" stroke="var(--secondary)" stroke-width="2" />
+            <text x="255" y="181" text-anchor="middle" font-family="var(--font-headline)" font-size="15" font-weight="800" fill="var(--on-surface)">Environment</text>
+
+            <!-- Right path: Action A_t -->
+            <path d="M 315 36 L 404 36 L 404 176 L 329 176" fill="none" stroke="var(--primary)" stroke-width="2" marker-end="url(#loop-arrow-primary)" />
+            <text x="415" y="100" font-family="var(--font-label)" font-size="12" font-weight="700" fill="var(--primary)">Action</text>
+            <text x="415" y="120" font-family="Georgia, serif" font-style="italic" font-size="15" font-weight="700" fill="var(--on-surface)">A<tspan dy="4" font-size="10.5" font-style="normal">t</tspan></text>
+
+            <!-- Left outer path: State S_{t+1} -> S_t -->
+            <path d="M 185 186 L 46 186 L 46 26 L 191 26" fill="none" stroke="var(--on-surface)" stroke-width="1.9" marker-end="url(#loop-arrow)" />
+            <text x="116" y="19" text-anchor="middle" font-family="var(--font-label)" font-size="12" font-weight="700" fill="var(--on-surface-variant)">
+              State <tspan font-family="Georgia, serif" font-style="italic" font-size="14" fill="var(--on-surface)">S</tspan><tspan dy="3" font-size="10" fill="var(--on-surface)">t</tspan>
+            </text>
+            <text x="155" y="203" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="14" font-weight="700" fill="var(--on-surface)">S<tspan dy="3.5" font-size="10" font-style="normal">t+1</tspan></text>
+
+            <!-- Left inner path: Reward R_{t+1} -> R_t -->
+            <path d="M 185 166 L 88 166 L 88 46 L 191 46" fill="none" stroke="var(--on-surface)" stroke-width="1.9" marker-end="url(#loop-arrow)" />
+            <text x="140" y="63" text-anchor="middle" font-family="var(--font-label)" font-size="12" font-weight="700" fill="var(--on-surface-variant)">
+              Reward <tspan font-family="Georgia, serif" font-style="italic" font-size="14" fill="var(--on-surface)">R</tspan><tspan dy="3" font-size="10" fill="var(--on-surface)">t</tspan>
+            </text>
+            <text x="155" y="158" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="14" font-weight="700" fill="var(--on-surface)">R<tspan dy="3.5" font-size="10" font-style="normal">t+1</tspan></text>
+
+            <!-- Time-step vertical dashed boundary -->
+            <line x1="122" y1="146" x2="122" y2="205" stroke="var(--secondary)" stroke-width="1.8" stroke-dasharray="4 3" />
+          </svg>
+        `
   },
   {
     id: 2,
@@ -361,10 +411,13 @@ const SLIDES = [
     lead: `Unlike supervised learning, no teacher labels the "right" action—the agent learns solely from scalar reward feedback.`,
     bullets: [
       `<strong>Joint environment response:</strong> After the agent picks <span class="math-var">A<sub>t</sub></span> in state <span class="math-var">S<sub>t</sub></span>, the environment jointly produces both <span class="math-var">R<sub>t+1</sub></span> and <span class="math-var">S<sub>t+1</sub></span>.`,
-      `<strong>Where rewards come from:</strong> Rewards are generated by an <strong>external environment rule</strong> (e.g., market PnL or a <span class="math-mono">−0.04</span> step cost), never chosen or altered by the agent.`,
-      `<strong>Trial-and-error credit assignment:</strong> Actions that lead to higher cumulative reward are reinforced over repeated interaction.`
+      `<strong>Where rewards come from:</strong> Rewards are generated by an <strong>external environment rule</strong> that defines the task objective, never chosen or altered by the agent.`,
+      `<strong>Learning through interaction:</strong> The agent learns directly by interacting with the environment—trying actions, observing the resulting rewards, and adapting its behavior to maximize cumulative reward.`
     ],
     formulaLabel: `Interaction Trajectory Sequence`,
+    formulaBlocks: [
+      { tex: String.raw`S_t \longrightarrow A_t \longrightarrow (R_{t+1},\, S_{t+1}) \longrightarrow A_{t+1} \longrightarrow (R_{t+2},\, S_{t+2}) \longrightarrow \cdots` }
+    ],
     formulaHtml: `
           <span class="math-var">S<sub>t</sub></span>
           <span class="math-op">→</span>
@@ -376,8 +429,7 @@ const SLIDES = [
           <span class="math-op">→</span>
           (<span class="math-var">R<sub>t+2</sub></span>, <span class="math-var">S<sub>t+2</sub></span>)
           <span class="math-op">→</span> ···
-        `,
-    formulaLegend: `Grouping <strong>(<span class="math-var">R<sub>t+1</sub>, S<sub>t+1</sub></span>)</strong> in parentheses emphasizes that the reward and the next state are emitted together by the environment after action <span class="math-var">A<sub>t</sub></span>.`
+        `
   },
   {
     id: 3,
@@ -387,18 +439,19 @@ const SLIDES = [
     title: `States, actions and the Markov property`,
     lead: `A state summarizes everything relevant from the past so the agent can decide without memorizing the entire history.`,
     bullets: [
-      `<strong>State space 𝓢:</strong> The 22 accessible cells (<span class="math-mono">s0</span>–<span class="math-mono">s24</span>, excluding walls <span class="math-mono">s7, s12, s17</span>); <span class="math-var">s</span> denotes a realized cell and <span class="math-var">S<sub>t</sub></span> the random state at time <span class="math-var">t</span>.`,
-      `<strong>Action space 𝓐(<span class="math-var">s</span>):</strong> In each state <span class="math-var">s</span>, the agent selects an action <span class="math-var">a</span> ∈ {↑, →, ↓, ←}; invalid wall moves keep the agent in <span class="math-var">s</span>.`,
-      `<strong>Markov property:</strong> Conditional on (<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>), the joint probability of (<span class="math-var">S<sub>t+1</sub>, R<sub>t+1</sub></span>) is independent of all earlier history.`,
-      `<strong>Finance note:</strong> In asset management, raw prices alone are not Markov—states must pack recent returns, volatility, and current portfolio weights.`
+      `<strong>State space 𝓢:</strong> The set of all possible states <span class="math-var">s</span> ∈ 𝓢 that encode the information available to the agent for making a decision at time <span class="math-var">t</span>.`,
+      `<strong>Action space 𝓐(<span class="math-var">s</span>):</strong> The set of all actions <span class="math-var">a</span> ∈ 𝓐(<span class="math-var">s</span>) available to the agent when in state <span class="math-var">s</span>.`,
+      `<strong>Markov property:</strong> Conditional on the current state and action (<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>), the joint probability of (<span class="math-var">S<sub>t+1</sub>, R<sub>t+1</sub></span>) is independent of all earlier states and actions.`
     ],
     formulaLabel: `Markov Property (Joint State–Reward Dynamics)`,
+    formulaBlocks: [
+      { tex: String.raw`P(S_{t+1},\, R_{t+1} \mid S_t,\, A_t) = P(S_{t+1},\, R_{t+1} \mid S_0,\, A_0,\, \dots,\, S_t,\, A_t)` }
+    ],
     formulaHtml: `
           <span class="math-var">P</span>(<span class="math-var">S<sub>t+1</sub></span>, <span class="math-var">R<sub>t+1</sub></span> | <span class="math-var">S<sub>t</sub></span>, <span class="math-var">A<sub>t</sub></span>)
           <span class="math-op">=</span>
           <span class="math-var">P</span>(<span class="math-var">S<sub>t+1</sub></span>, <span class="math-var">R<sub>t+1</sub></span> | <span class="math-var">S</span><sub>0</sub>, <span class="math-var">A</span><sub>0</sub>, …, <span class="math-var">S<sub>t</sub></span>, <span class="math-var">A<sub>t</sub></span>)
-        `,
-    formulaLegend: `Both <span class="math-var">S<sub>t+1</sub></span> and <span class="math-var">R<sub>t+1</sub></span> are included: given the current state <span class="math-var">S<sub>t</sub></span> and action <span class="math-var">A<sub>t</sub></span>, earlier states and actions add zero predictive power.`
+        `
   },
   {
     id: 4,
@@ -408,21 +461,18 @@ const SLIDES = [
     title: `Transitions and rewards: how the environment answers`,
     lead: `A finite Markov Decision Process is governed by its one-step transition-and-reward dynamics.`,
     bullets: [
-      `<strong>One-step dynamics <span class="math-var">p</span>(<span class="math-var">s′, r | s, a</span>):</strong> Specifies the conditional probability of landing in state <span class="math-var">s′</span> and receiving reward <span class="math-var">r</span> after taking action <span class="math-var">a</span> in state <span class="math-var">s</span>.`,
-      `<strong>Discrete reward outcomes:</strong> Every transition in this Grid World yields one of three external rewards: <span class="math-var">r</span> ∈ {+1, −1, −0.04}.`,
-      `<strong>Deterministic vs. noisy transitions:</strong> With 0% slip, moves succeed reliably; with 20% lateral slip, the agent moves intended (80%) or slips sideways (10% left, 10% right).`,
-      `<strong>Known vs. unknown model:</strong> A simulator or real market executes <span class="math-var">p</span>(<span class="math-var">s′, r | s, a</span>), but a model-free RL agent is not given this table.`
+      `<strong>One-step dynamics <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>):</strong> Specifies the conditional probability of transitioning to state <span class="math-var">s′</span> ∈ 𝓢 and receiving reward <span class="math-var">r</span> ∈ 𝓡 after taking action <span class="math-var">a</span> ∈ 𝓐(<span class="math-var">s</span>) in state <span class="math-var">s</span>.`,
+      `<strong>Known vs. unknown model:</strong> When the complete environment dynamics <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) are <strong>known</strong> (and the MDP is finite and tractable), we can compute optimal values directly via <strong>Dynamic Programming (DP)</strong> without sampling. When <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) is <strong>unknown</strong>, <strong>model-free Reinforcement Learning (RL)</strong> learns directly from sampled interactions with the environment.`
     ],
-    formulaLabel: `MDP Dynamics & Possible Rewards`,
+    formulaLabel: `MDP One-Step Dynamics`,
+    formulaBlocks: [
+      { tex: String.raw`p(s', r \mid s, a) = P(S_{t+1} = s',\, R_{t+1} = r \mid S_t = s,\, A_t = a)` }
+    ],
     formulaHtml: `
           <span class="math-var">p</span>(<span class="math-var">s′</span>, <span class="math-var">r</span> | <span class="math-var">s</span>, <span class="math-var">a</span>)
           <span class="math-op">=</span>
-          <span class="math-var">P</span>(<span class="math-var">S<sub>t+1</sub></span>=<span class="math-var">s′</span>, <span class="math-var">R<sub>t+1</sub></span>=<span class="math-var">r</span> | <span class="math-var">S<sub>t</sub></span>=<span class="math-var">s</span>, <span class="math-var">A<sub>t</sub></span>=<span class="math-var">a</span>)
-          <span style="margin-left:1rem; font-size:1rem;">
-            with <span class="math-var">r</span> ∈ {+1, −1, −0.04}
-          </span>
-        `,
-    formulaLegend: `<strong>Set notation:</strong> <span class="math-var">r</span> ∈ {+1, −1, −0.04} lists the three distinct reward outcomes (goal, loss, ordinary step). Click any cell and toggle slip on the right to inspect <span class="math-var">p</span>(<span class="math-var">s′, r | s, a</span>).`
+          <span class="math-var">P</span>(<span class="math-var">S<sub>t+1</sub></span> = <span class="math-var">s′</span>, <span class="math-var">R<sub>t+1</sub></span> = <span class="math-var">r</span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>, <span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span>)
+        `
   },
   {
     id: 5,
@@ -430,22 +480,23 @@ const SLIDES = [
     shortTitle: `Return & discount`,
     kicker: `Basics · 5 / 12`,
     title: `Return and discount: rewards over time`,
-    lead: `The agent's objective is not a single immediate reward, but the cumulative discounted return from time t onward.`,
+    lead: `In an episodic task, the agent's objective is not a single immediate reward, but the cumulative discounted return until the episode ends.`,
     bullets: [
-      `<strong>Return <span class="math-var">G<sub>t</sub></span>:</strong> Defined as <strong>the discounted sum of all future rewards</strong> received from step <span class="math-var">t + 1</span> onward.`,
-      `<strong>Discount factor γ ∈ [0, 1):</strong> Scales future rewards by <span class="math-var">γ<sup>k</sup></span>, keeping infinite sums finite and encoding time preference.`,
-      `<strong>Myopic vs. farsighted:</strong> As <span class="math-var">γ</span> → 0, the agent cares only about immediate feedback; as <span class="math-var">γ</span> → 1, long-horizon compounding dominates.`,
-      `<strong>Grid World example:</strong> Reaching the <span class="math-mono">+1</span> goal in 8 moves (<span class="math-var">R<sub>t+8</sub></span> = +1) discounts the goal reward by <span class="math-var">γ</span><sup>7</sup> = 0.92<sup>7</sup> ≈ 0.558.`
+      `<strong>Episodic return <span class="math-var">G<sub>t</sub></span>:</strong> Each episode terminates at a final time step <span class="math-var">T</span>; the return <span class="math-var">G<sub>t</sub></span> is the discounted sum of all rewards received from step <span class="math-var">t</span> + 1 through termination <span class="math-var">T</span>.`,
+      `<strong>Discount factor <span class="math-var">γ</span> ∈ [0, 1]:</strong> Scales each reward received <span class="math-var">k</span> steps ahead by <span class="math-var">γ<sup>k</sup></span>, encoding time preference over the episode horizon.`,
+      `<strong>Myopic vs. farsighted:</strong> As <span class="math-var">γ</span> → 0, the agent cares only about immediate feedback; as <span class="math-var">γ</span> → 1, later rewards carry full weight.`
     ],
-    formulaLabel: `Discounted Return`,
+    formulaLabel: `Episodic Discounted Return`,
+    formulaBlocks: [
+      { tex: String.raw`G_t = R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \cdots + \gamma^{T-t-1} R_T = \sum_{k=0}^{T-t-1} \gamma^k R_{t+k+1}` }
+    ],
     formulaHtml: `
           <span class="math-var">G<sub>t</sub></span>
           <span class="math-op">=</span>
-          <span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ R<sub>t+2</sub></span> + <span class="math-var">γ</span><sup>2</sup><span class="math-var">R<sub>t+3</sub></span> + ···
+          <span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ R<sub>t+2</sub></span> + <span class="math-var">γ</span><sup>2</sup><span class="math-var">R<sub>t+3</sub></span> + ··· + <span class="math-var">γ<sup>T−t−1</sup> R<sub>T</sub></span>
           <span class="math-op">=</span>
-          ∑<sub><span class="math-var">k</span>=0</sub><sup>∞</sup> <span class="math-var">γ<sup>k</sup> R<sub>t+k+1</sub></span>
-        `,
-    formulaLegend: `Move the <strong>γ</strong> slider on the right to see how discounting reshapes the total return <span class="math-var">G</span><sub>0</sub> along the 8-step path from <span class="math-mono">s20</span> to <span class="math-mono">s4</span>.`
+          ∑<sub><span class="math-var">k</span>=0</sub><sup><span class="math-var">T−t</span>−1</sup> <span class="math-var">γ<sup>k</sup> R<sub>t+k+1</sub></span>
+        `
   },
   {
     id: 6,
@@ -453,18 +504,23 @@ const SLIDES = [
     shortTitle: `Policy π`,
     kicker: `Basics · 6 / 12`,
     title: `Policy: the agent's rule of behaviour`,
-    lead: `A policy is the decision rule mapping observed states to actions—the portfolio strategy the agent executes.`,
+    lead: `A policy is the decision rule mapping observed states to actions—defining how the agent behaves in every situation.`,
     bullets: [
       `<strong>Stochastic policy:</strong> Assigns a probability distribution over actions given the current state, <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) = <span class="math-var">P</span>(<span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>).`,
       `<strong>Deterministic policy:</strong> A special case that maps each state directly to one chosen action, <span class="math-var">π</span>(<span class="math-var">s</span>) = <span class="math-var">a</span> (equivalent to placing probability 1 on action <span class="math-var">a</span>).`,
-      `<strong>Why keep them notationally distinct:</strong> Separating <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) from <span class="math-var">π</span>(<span class="math-var">s</span>) avoids ambiguity between probabilities and chosen actions.`
+      `<strong>Goal of learning:</strong> Find an optimal policy <span class="math-var">π*</span> that maximizes expected return from every state.`
     ],
     formulaLabel: `Stochastic vs. Deterministic Policy`,
+    formulaBlocks: [
+      { tag: `Stochastic`, tex: String.raw`\pi(a \mid s) = P(A_t = a \mid S_t = s)` },
+      { tag: `Deterministic`, tex: String.raw`\pi(s) = a \quad {\small\text{(probability 1 on a single action)}}` }
+    ],
     formulaHtml: `
-          <div>Stochastic: &nbsp;<span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) <span class="math-op">=</span> <span class="math-var">P</span>(<span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>), &nbsp; ∑<sub><span class="math-var">a</span></sub> <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) = 1</div>
-          <div style="margin-top:0.35rem;">Deterministic: &nbsp;<span class="math-var">π</span>(<span class="math-var">s</span>) <span class="math-op">=</span> <span class="math-var">a</span> &nbsp;<span style="font-size:0.92rem; color:var(--on-surface-variant);">(probability 1 on a single action)</span></div>
-        `,
-    formulaLegend: `Toggle between <strong>Deterministic</strong> and <strong>Stochastic</strong> on the Grid World to compare single-arrow rules against probability distributions over {↑, →, ↓, ←}.`
+          <div class="formula-stack">
+            <div>Stochastic: &nbsp;<span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) <span class="math-op">=</span> <span class="math-var">P</span>(<span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>)</div>
+            <div>Deterministic: &nbsp;<span class="math-var">π</span>(<span class="math-var">s</span>) <span class="math-op">=</span> <span class="math-var">a</span> &nbsp;<span style="font-size:0.92rem; color:var(--on-surface-variant);">(probability 1 on a single action)</span></div>
+          </div>
+        `
   },
   {
     id: 7,
@@ -474,106 +530,137 @@ const SLIDES = [
     title: `Value functions: how good is a state or an action?`,
     lead: `Value functions evaluate how much discounted return an agent can expect when following a specified policy π.`,
     bullets: [
-      `<strong>State-value function <span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>):</strong> The expected return starting in state <span class="math-var">s</span> and following policy <span class="math-var">π</span> thereafter.`,
-      `<strong>Action-value function <span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>):</strong> The expected return starting in state <span class="math-var">s</span>, taking action <span class="math-var">a</span> at step <span class="math-var">t</span>, and following <span class="math-var">π</span> from step <span class="math-var">t + 1</span> onward.`,
-      `<strong>Why <span class="math-var">Q<sup>π</sup></span> matters for control:</strong> Fixing the first action <span class="math-var">a</span> lets an algorithm ask: <em>“What happens if I try action <span class="math-var">a</span> right now, then return to <span class="math-var">π</span>?”</em>`,
-      `<strong>Policy-indexed consistency:</strong> Every value function carries the superscript <span class="math-var">π</span> because values depend on the strategy being followed.`
+      `<strong>State-value function <span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>):</strong> The expected return starting in state <span class="math-var">s</span> and following policy <span class="math-var">π</span> thereafter. It answers: <em>“How good is it to be in state <span class="math-var">s</span> if I keep following <span class="math-var">π</span>?”</em>`,
+      `<strong>Action-value function <span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>):</strong> The expected return starting in state <span class="math-var">s</span>, taking action <span class="math-var">a</span> at step <span class="math-var">t</span>, and following <span class="math-var">π</span> from step <span class="math-var">t</span> + 1 onward. It answers: <em>“What happens if I try action <span class="math-var">a</span> right now, then return to <span class="math-var">π</span>?”</em>`,
+      `<strong>Relationship between <span class="math-var">V<sup>π</sup></span> and <span class="math-var">Q<sup>π</sup></span>:</strong> <span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>) = ∑<sub><span class="math-var">a</span></sub> <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) <span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>) — a state's value is the policy-weighted average of its action values.`
     ],
     formulaLabel: `State-Value and Action-Value Functions under Policy π`,
+    formulaBlocks: [
+      { tag: `State-Value`, tex: String.raw`V^{\pi}(s) = \mathbb{E}_{\pi}\!\left[\,G_t \;\middle|\; S_t = s\,\right]` },
+      { tag: `Action-Value`, tex: String.raw`Q^{\pi}(s, a) = \mathbb{E}_{\pi}\!\left[\,G_t \;\middle|\; S_t = s,\; A_t = a\,\right]` }
+    ],
     formulaHtml: `
-          <div><span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>) <span class="math-op">=</span> 𝔼<sub><span class="math-var">π</span></sub>[<span class="math-var">G<sub>t</sub></span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>]</div>
-          <div style="margin-top:0.35rem;"><span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>) <span class="math-op">=</span> 𝔼<sub><span class="math-var">π</span></sub>[<span class="math-var">G<sub>t</sub></span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>, <span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span>]</div>
-        `,
-    formulaLegend: `Switch between <strong>V<sup>π</sup>(s)</strong> and <strong>Q<sup>π</sup>(s, a)</strong> on the right, and compare a <strong>Uniform Random</strong> policy against a <strong>Near-Optimal ε-soft</strong> policy.`
+          <div class="formula-stack">
+            <div><span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>) <span class="math-op">=</span> 𝔼<sub><span class="math-var">π</span></sub>[<span class="math-var">G<sub>t</sub></span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>]</div>
+            <div><span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>) <span class="math-op">=</span> 𝔼<sub><span class="math-var">π</span></sub>[<span class="math-var">G<sub>t</sub></span> | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>, <span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span>]</div>
+          </div>
+        `
   },
   {
     id: 8,
     section: `Values & Bellman`,
     shortTitle: `Bellman expectation`,
     kicker: `Basics · 8 / 12`,
-    title: `The Bellman expectation equation`,
-    lead: `The Bellman expectation equation links the value of a state today recursively to the values of its immediate successor states.`,
+    title: `The Bellman expectation equations`,
+    lead: `The Bellman expectation equations express the value of a state (or state–action pair) in terms of the immediate reward and the expected value of the next state.`,
+    formulaFirst: true,
     bullets: [
-      `<strong>One-step decomposition:</strong> Split <span class="math-var">G<sub>t</sub></span> into the immediate reward <span class="math-var">R<sub>t+1</sub></span> plus the discounted future return <span class="math-var">γ G<sub>t+1</sub></span>.`,
-      `<strong>Apply the Markov property:</strong> Given <span class="math-var">S<sub>t+1</sub> = s′</span>, the expected future return collapses cleanly into <span class="math-var">V<sup>π</sup></span>(<span class="math-var">s′</span>).`,
-      `<strong>Two-layer expectation:</strong> First average over actions chosen by the agent's policy <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>), then over next outcomes <span class="math-var">p</span>(<span class="math-var">s′, r | s, a</span>).`,
-      `<strong>Policy evaluation:</strong> For a fixed policy <span class="math-var">π</span>, this gives a linear system whose unique solution is <span class="math-var">V<sup>π</sup></span>.`
+      `<strong>Interpreting <span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>):</strong> The value of state <span class="math-var">s</span> equals the expected immediate reward <span class="math-var">R<sub>t+1</sub></span> plus the discounted value of the next state <span class="math-var">γ V<sup>π</sup></span>(<span class="math-var">S<sub>t+1</sub></span>). Expanding the expectation averages over both the policy's action choices <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) and the environment dynamics <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>).`,
+      `<strong>Interpreting <span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>):</strong> With action <span class="math-var">a</span> already chosen in state <span class="math-var">s</span>, its value equals the expected immediate reward <span class="math-var">R<sub>t+1</sub></span> plus the discounted value of the next state–action pair <span class="math-var">γ Q<sup>π</sup></span>(<span class="math-var">S<sub>t+1</sub>, A<sub>t+1</sub></span>), averaged over <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) and the next action <span class="math-var">π</span>(<span class="math-var">a′</span> | <span class="math-var">s′</span>).`
     ],
-    formulaLabel: `Bellman Expectation Equation for V^π(s)`,
+    formulaLabel: `Bellman Expectation Equations for V^π and Q^π`,
+    formulaBlocks: [
+      {
+        tag: `State-Value`,
+        tex: String.raw`\begin{aligned}
+V^{\pi}(s) &= \mathbb{E}_{\pi}\!\left[\,R_{t+1} + \gamma V^{\pi}(S_{t+1}) \;\middle|\; S_t = s\,\right] \\[5pt]
+           &= \sum_{a} \pi(a \mid s) \sum_{s',\, r} p(s', r \mid s, a)\,\big[\,r + \gamma V^{\pi}(s')\,\big]
+\end{aligned}`
+      },
+      {
+        tag: `Action-Value`,
+        tex: String.raw`\begin{aligned}
+Q^{\pi}(s, a) &= \mathbb{E}_{\pi}\!\left[\,R_{t+1} + \gamma Q^{\pi}(S_{t+1}, A_{t+1}) \;\middle|\; S_t = s,\; A_t = a\,\right] \\[5pt]
+              &= \sum_{s',\, r} p(s', r \mid s, a)\,\Big[\,r + \gamma \sum_{a'} \pi(a' \mid s')\, Q^{\pi}(s', a')\,\Big]
+\end{aligned}`
+      }
+    ],
     formulaHtml: `
-          <div><span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>) <span class="math-op">=</span> 𝔼<sub><span class="math-var">π</span></sub>[<span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ V<sup>π</sup></span>(<span class="math-var">S<sub>t+1</sub></span>) | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>]</div>
-          <div style="margin-top:0.35rem;"><span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>) <span class="math-op">=</span> ∑<sub><span class="math-var">a</span></sub> <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) [<span class="math-var">r</span> + <span class="math-var">γ V<sup>π</sup></span>(<span class="math-var">s′</span>)]</div>
-        `,
-    formulaLegend: `Click any accessible cell <span class="math-var">s</span> on the Grid World to inspect the exact one-step Bellman expectation backup over <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) and <span class="math-var">p</span>(<span class="math-var">s′, r | s, a</span>).`
+          <div class="formula-stack">
+            <div class="formula-eq-group">
+              <div><span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>) <span class="math-op">=</span> 𝔼<sub><span class="math-var">π</span></sub>[<span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ V<sup>π</sup></span>(<span class="math-var">S<sub>t+1</sub></span>) | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>]</div>
+              <div class="formula-cont"><span class="math-op">=</span> ∑<sub><span class="math-var">a</span></sub> <span class="math-var">π</span>(<span class="math-var">a</span> | <span class="math-var">s</span>) ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) [<span class="math-var">r</span> + <span class="math-var">γ V<sup>π</sup></span>(<span class="math-var">s′</span>)]</div>
+            </div>
+            <div class="formula-eq-group">
+              <div><span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>) <span class="math-op">=</span> 𝔼<sub><span class="math-var">π</span></sub>[<span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ Q<sup>π</sup></span>(<span class="math-var">S<sub>t+1</sub>, A<sub>t+1</sub></span>) | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>, <span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span>]</div>
+              <div class="formula-cont"><span class="math-op">=</span> ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) [<span class="math-var">r</span> + <span class="math-var">γ</span> ∑<sub><span class="math-var">a′</span></sub> <span class="math-var">π</span>(<span class="math-var">a′</span> | <span class="math-var">s′</span>) <span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s′, a′</span>)]</div>
+            </div>
+          </div>
+        `
   },
   {
     id: 9,
     section: `Values & Bellman`,
     shortTitle: `Bellman optimality`,
     kicker: `Basics · 9 / 12`,
-    title: `The Bellman optimality equation`,
-    lead: `To find the best possible strategy π*, replace the policy average with maximization over the best continuation action.`,
+    title: `The Bellman optimality equations`,
+    lead: `An optimal policy achieves the highest possible expected return from every state, uniquely characterizing the optimal value functions V* and Q*.`,
     bullets: [
-      `<strong>Optimal action-value <span class="math-var">Q*</span>(<span class="math-var">s, a</span>):</strong> Maximum expected return achievable by taking <span class="math-var">a</span> in <span class="math-var">s</span> and acting optimally thereafter.`,
-      `<strong>Optimal state-value &amp; policy:</strong> <span class="math-var">V*</span>(<span class="math-var">s</span>) = max<sub><span class="math-var">a</span></sub> <span class="math-var">Q*</span>(<span class="math-var">s, a</span>), and an optimal greedy policy picks <span class="math-var">π*</span>(<span class="math-var">s</span>) ∈ arg max<sub><span class="math-var">a</span></sub> <span class="math-var">Q*</span>(<span class="math-var">s, a</span>).`,
-      `<strong>Value iteration:</strong> Repeatedly apply the optimality backup across all states until <span class="math-var">Q<sub>k</sub></span> converges to <span class="math-var">Q*</span>.`,
-      `<strong>Why local greediness works:</strong> Because <span class="math-var">Q*</span> already caches optimal future returns, a one-step arg max is globally optimal.`
+      `<strong>Optimal state-value function <span class="math-var">V*</span>(<span class="math-var">s</span>):</strong> The <strong>maximum expected cumulative reward over the remaining horizon</strong> starting from <span class="math-var">s</span>, <span class="math-var">V*</span>(<span class="math-var">s</span>) = max<sub><span class="math-var">π</span></sub> <span class="math-var">V<sup>π</sup></span>(<span class="math-var">s</span>). Note that max<sub><span class="math-var">a</span>∈𝓐(<span class="math-var">s</span>)</sub> optimizes over <strong>available actions</strong> before uncertainty resolves—not over realized future outcomes.`,
+      `<strong>Optimal action-value function <span class="math-var">Q*</span>(<span class="math-var">s, a</span>):</strong> Defined as <span class="math-var">Q*</span>(<span class="math-var">s, a</span>) = max<sub><span class="math-var">π</span></sub> <span class="math-var">Q<sup>π</sup></span>(<span class="math-var">s, a</span>), giving the maximum expected cumulative reward after taking action <span class="math-var">a</span> in <span class="math-var">s</span> and acting optimally thereafter.`,
+      `<strong>Relations between <span class="math-var">V*</span>, <span class="math-var">Q*</span>, and <span class="math-var">π*</span>:</strong> <span class="math-var">V*</span>(<span class="math-var">s</span>) = max<sub><span class="math-var">a</span>∈𝓐(<span class="math-var">s</span>)</sub> <span class="math-var">Q*</span>(<span class="math-var">s, a</span>), &nbsp; <span class="math-var">Q*</span>(<span class="math-var">s, a</span>) = ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>)[<span class="math-var">r</span> + <span class="math-var">γ V*</span>(<span class="math-var">s′</span>)], and any greedy policy <span class="math-var">π*</span>(<span class="math-var">s</span>) ∈ arg max<sub><span class="math-var">a</span>∈𝓐(<span class="math-var">s</span>)</sub> <span class="math-var">Q*</span>(<span class="math-var">s, a</span>) is optimal.`
     ],
-    formulaLabel: `Bellman Optimality Equation for Q*(s, a)`,
+    formulaLabel: `Bellman Optimality Equations for V* and Q*`,
+    formulaBlocks: [
+      {
+        tag: `Optimal State-Value`,
+        tex: String.raw`\begin{aligned}
+V^{*}(s) &= \max_{a \in \mathcal{A}(s)}\, \mathbb{E}\!\left[\,R_{t+1} + \gamma V^{*}(S_{t+1}) \;\middle|\; S_t = s,\; A_t = a\,\right] \\[5pt]
+         &= \max_{a \in \mathcal{A}(s)} \sum_{s',\, r} p(s', r \mid s, a)\,\big[\,r + \gamma V^{*}(s')\,\big]
+\end{aligned}`
+      },
+      {
+        tag: `Optimal Action-Value`,
+        tex: String.raw`\begin{aligned}
+Q^{*}(s, a) &= \mathbb{E}\!\left[\,R_{t+1} + \gamma \max_{a' \in \mathcal{A}(S_{t+1})} Q^{*}(S_{t+1}, a') \;\middle|\; S_t = s,\; A_t = a\,\right] \\[5pt]
+            &= \sum_{s',\, r} p(s', r \mid s, a)\,\Big[\,r + \gamma \max_{a' \in \mathcal{A}(s')} Q^{*}(s', a')\,\Big]
+\end{aligned}`
+      }
+    ],
     formulaHtml: `
-          <span class="math-var">Q*</span>(<span class="math-var">s, a</span>)
-          <span class="math-op">=</span>
-          ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>)
-          [<span class="math-var">r</span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q*</span>(<span class="math-var">s′, a′</span>)]
-        `,
-    formulaLegend: `Use <strong>Step Value Iteration</strong> or <strong>Converge Q*</strong> on the right to watch optimality backups propagate backward from the <span class="math-mono">+1</span> goal and <span class="math-mono">−1</span> trap.`
+          <div class="formula-stack">
+            <div class="formula-eq-group">
+              <div><span class="math-var">V*</span>(<span class="math-var">s</span>) <span class="math-op">=</span> max<sub><span class="math-var">a</span></sub> 𝔼[<span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ V*</span>(<span class="math-var">S<sub>t+1</sub></span>) | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>, <span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span>]</div>
+              <div class="formula-cont"><span class="math-op">=</span> max<sub><span class="math-var">a</span></sub> ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) [<span class="math-var">r</span> + <span class="math-var">γ V*</span>(<span class="math-var">s′</span>)]</div>
+            </div>
+            <div class="formula-eq-group">
+              <div><span class="math-var">Q*</span>(<span class="math-var">s, a</span>) <span class="math-op">=</span> 𝔼[<span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q*</span>(<span class="math-var">S<sub>t+1</sub>, a′</span>) | <span class="math-var">S<sub>t</sub></span> = <span class="math-var">s</span>, <span class="math-var">A<sub>t</sub></span> = <span class="math-var">a</span>]</div>
+              <div class="formula-cont"><span class="math-op">=</span> ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) [<span class="math-var">r</span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q*</span>(<span class="math-var">s′, a′</span>)]</div>
+            </div>
+          </div>
+        `
   },
   {
     id: 10,
-    section: `DP vs. RL`,
-    shortTitle: `DP vs. RL`,
+    section: `Q-Learning`,
+    shortTitle: `Q-learning step`,
     kicker: `Basics · 10 / 12`,
-    title: `Dynamic Programming vs. Reinforcement Learning`,
-    lead: `Exact Bellman planning and model-free RL pursue the same optimal values, but under fundamentally different assumptions.`,
+    title: `Q-learning: learn from one observed step`,
+    lead: `Q-learning is a model-free, off-policy temporal-difference (TD) algorithm that learns the optimal action-value function Q* directly from experience.`,
     bullets: [
-      `<strong>Model requirement:</strong> Dynamic Programming is <strong>model-based</strong> (needs exact <span class="math-var">p</span>(<span class="math-var">s′, r | s, a</span>)); Reinforcement Learning is <strong>model-free</strong> and learns from experienced samples (<span class="math-var">s, a, r, s′</span>).`,
-      `<strong>Full-width vs. sample backups:</strong> DP averages over every theoretical branch; RL updates using the single transition actually observed.`,
-      `<strong>Curse of dimensionality:</strong> Exhaustive DP sweeps over all states in 𝓢 become intractable in multi-asset finance; RL learns <strong>online</strong> along visited trajectories.`
+      `<strong>Core idea (off-policy TD control):</strong> The learned action-value function <span class="math-var">Q</span> directly approximates <span class="math-var">Q*</span>, <strong>independent of the policy being followed</strong> to generate transitions.`,
+      `<strong>Bootstrapping from one step:</strong> Instead of waiting until episode termination for the full return <span class="math-var">G<sub>t</sub></span>, Q-learning updates <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>) immediately toward the one-step <strong>TD target</strong> <span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ</span> max<sub><span class="math-var">a</span></sub> <span class="math-var">Q</span>(<span class="math-var">S<sub>t+1</sub>, a</span>) (with max<sub><span class="math-var">a</span></sub> <span class="math-var">Q</span>(<span class="math-var">S<sub>t+1</sub>, a</span>) = 0 if <span class="math-var">S<sub>t+1</sub></span> is terminal).`,
+      `<strong>TD error &amp; incremental step:</strong> The difference <span class="math-var">δ<sub>t</sub></span> = <span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ</span> max<sub><span class="math-var">a</span></sub> <span class="math-var">Q</span>(<span class="math-var">S<sub>t+1</sub>, a</span>) − <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>) measures the error against the current estimate, and <span class="math-var">α</span> moves <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>) incrementally toward the target.`,
+      `<strong>Convergence intuition:</strong> The policy still determines which state–action pairs are visited, yet as long as all pairs continue to be updated, the greedy max<sub><span class="math-var">a</span></sub> target drives <span class="math-var">Q</span> toward <span class="math-var">Q*</span>.`
     ],
-    formulaLabel: `Full-Width Planning Backup vs. Sample-Based RL Backup`,
+    formulaLabel: `Q-Learning Update Rule (Off-Policy TD Control)`,
+    formulaBlocks: [
+      {
+        tex: String.raw`Q(S_t, A_t) \leftarrow Q(S_t, A_t) + \alpha\,\Big[\,R_{t+1} + \gamma \max_{a} Q(S_{t+1}, a) - Q(S_t, A_t)\,\Big]`
+      }
+    ],
     formulaHtml: `
-          <div>DP: &nbsp;<span class="math-var">Q<sub>k+1</sub></span>(<span class="math-var">s,a</span>) <span class="math-op">=</span> ∑<sub><span class="math-var">s′,r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′,r</span>|<span class="math-var">s,a</span>) [<span class="math-var">r</span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q<sub>k</sub></span>(<span class="math-var">s′,a′</span>)]</div>
-          <div style="margin-top:0.35rem;">RL: &nbsp;<span class="math-var">Q</span>(<span class="math-var">s,a</span>) <span class="math-op">←</span> <span class="math-var">Q</span>(<span class="math-var">s,a</span>) + <span class="math-var">α</span> [<span class="math-var">r</span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q</span>(<span class="math-var">s′,a′</span>) − <span class="math-var">Q</span>(<span class="math-var">s,a</span>)]</div>
-        `,
-    formulaLegend: `Compare one exhaustive <strong>DP Sweep</strong> (evaluating all 80 non-terminal state–action pairs across 𝓢) against one <strong>RL Sample</strong> (updating a single observed pair) on the Grid World.`,
-    extraCompare: true
+          <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>)
+          <span class="math-op">←</span>
+          <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>) + <span class="math-var">α</span>
+          [<span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ</span> max<sub><span class="math-var">a</span></sub> <span class="math-var">Q</span>(<span class="math-var">S<sub>t+1</sub>, a</span>) − <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>)]
+        `
   },
   {
     id: 11,
     section: `Q-Learning`,
-    shortTitle: `Q-learning step`,
-    kicker: `Basics · 11 / 12`,
-    title: `Q-learning: learn from one observed step`,
-    lead: `Q-learning turns each observed transition (s, a, r, s′) into a temporal-difference (TD) update without knowing p(s′, r | s, a).`,
-    bullets: [
-      `<strong>TD target:</strong> Combines the observed reward <span class="math-var">r</span> with the discounted best continuation estimate <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q</span>(<span class="math-var">s′, a′</span>).`,
-      `<strong>Terminal-state boundary:</strong> When <span class="math-var">s′</span> is a terminal state (<span class="math-mono">+1</span> goal or <span class="math-mono">−1</span> loss), there are no future steps—so max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q</span>(<span class="math-var">s′, a′</span>) = 0.`,
-      `<strong>TD error δ:</strong> Measures target minus current estimate <span class="math-var">Q</span>(<span class="math-var">s, a</span>), nudging <span class="math-var">Q</span>(<span class="math-var">s, a</span>) toward the target with step size <span class="math-var">α</span>.`
-    ],
-    formulaLabel: `Tabular Q-Learning Update Rule`,
-    formulaHtml: `
-          <span class="math-var">Q</span>(<span class="math-var">s, a</span>)
-          <span class="math-op">←</span>
-          <span class="math-var">Q</span>(<span class="math-var">s, a</span>) + <span class="math-var">α</span>
-          [<span class="math-var">r</span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q</span>(<span class="math-var">s′, a′</span>) − <span class="math-var">Q</span>(<span class="math-var">s, a</span>)]
-        `,
-    formulaLegend: `<strong>Legend:</strong> <span class="math-var">r</span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q</span>(<span class="math-var">s′, a′</span>) is the <strong>TD target</strong> (with max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q</span>(<span class="math-var">s′, a′</span>) = 0 if <span class="math-var">s′</span> is terminal); target − <span class="math-var">Q</span>(<span class="math-var">s, a</span>) is the <strong>TD error δ</strong>.`
-  },
-  {
-    id: 12,
-    section: `Q-Learning`,
     shortTitle: `Exploration & α, γ, ε`,
-    kicker: `Basics · 12 / 12`,
+    kicker: `Basics · 11 / 12`,
     title: `Exploration and the settings α, γ, ε`,
     lead: `Effective learning balances exploring uncertain actions with exploiting known rewards—while separating algorithm tuning from the problem objective.`,
     bullets: [
@@ -582,6 +669,14 @@ const SLIDES = [
       `<strong>Problem discount factor (γ):</strong> Unlike <span class="math-var">α</span> and <span class="math-var">ε</span>, <span class="math-var">γ</span> defines the <strong>decision objective itself</strong> (how valuable future returns are)—changing <span class="math-var">γ</span> changes the optimal policy <span class="math-var">π*</span>.`
     ],
     formulaLabel: `ε-Greedy Action Selection Rule`,
+    formulaBlocks: [
+      {
+        tex: String.raw`A_t = \begin{cases}
+\text{random action uniformly from } \mathcal{A}(S_t), & \text{with probability } \varepsilon \\[4pt]
+\arg\max_{a}\, Q(S_t, a), & \text{with probability } 1 - \varepsilon
+\end{cases}`
+      }
+    ],
     formulaHtml: `
           <span class="math-var">A<sub>t</sub></span> <span class="math-op">=</span>
           <span class="math-cases">
@@ -591,8 +686,68 @@ const SLIDES = [
             <span class="math-case-cond">with probability 1 − <span class="math-var">ε</span></span>
           </span>
         `,
-    formulaLegend: `Tune <strong>α, ε</strong> (algorithm hyperparameters) and <strong>γ</strong> (problem objective) on the right, then train 100 episodes to watch episode returns converge.`,
     extraParams: true
+  },
+  {
+    id: 12,
+    section: `DP vs. RL`,
+    shortTitle: `DP vs. RL`,
+    kicker: `Basics · 12 / 12`,
+    title: `Dynamic Programming vs. Reinforcement Learning`,
+    lead: `Both Dynamic Programming and Reinforcement Learning turn the Bellman equations into update rules, differing in whether the model p(s′, r | s, a) is known.`,
+    bullets: [
+      `<strong>Dynamic Programming (known model):</strong> When <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) is known, the Bellman optimality equation becomes a <strong>recursive update rule</strong>—for example, <strong>Value Iteration</strong>—that repeatedly updates value estimates across all states.`,
+      `<strong>Why recursive Bellman updates work:</strong> By the <strong>Banach fixed-point theorem</strong>, because the Bellman optimality operator is a <span class="math-var">γ</span>-contraction in the max-norm, repeated updates shrink the error ‖<span class="math-var">V<sub>k</sub></span> − <span class="math-var">V*</span>‖<sub>∞</sub> at every step and converge from any initialization to the unique fixed point <span class="math-var">V*</span> (and <span class="math-var">Q*</span>).`,
+      `<strong>Reinforcement Learning (unknown model):</strong> When <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) is unknown, we cannot compute the expectation sum directly; RL preserves the same Bellman update logic but learns incrementally from experienced transitions (<span class="math-var">S<sub>t</sub>, A<sub>t</sub>, R<sub>t+1</sub>, S<sub>t+1</sub></span>).`
+    ],
+    formulaLabel: `Recursive DP Update (Value Iteration) vs. Model-Free RL Update`,
+    formulaBlocks: [
+      {
+        tag: `DP · Value Iteration`,
+        tex: String.raw`V_{k+1}(s) = \max_{a} \sum_{s',\, r} p(s', r \mid s, a)\,\big[\,r + \gamma V_k(s')\,\big]`
+      },
+      {
+        tag: `RL · Q-Learning`,
+        tex: String.raw`Q(S_t, A_t) \leftarrow Q(S_t, A_t) + \alpha\,\Big[\,R_{t+1} + \gamma \max_{a} Q(S_{t+1}, a) - Q(S_t, A_t)\,\Big]`
+      }
+    ],
+    formulaHtml: `
+          <div class="formula-stack">
+            <div><span class="formula-tag">DP</span> <span class="math-var">V<sub>k+1</sub></span>(<span class="math-var">s</span>) <span class="math-op">=</span> max<sub><span class="math-var">a</span></sub> ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) [<span class="math-var">r</span> + <span class="math-var">γ V<sub>k</sub></span>(<span class="math-var">s′</span>)]</div>
+            <div><span class="formula-tag">RL</span> <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>) <span class="math-op">←</span> <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>) + <span class="math-var">α</span> [<span class="math-var">R<sub>t+1</sub></span> + <span class="math-var">γ</span> max<sub><span class="math-var">a</span></sub> <span class="math-var">Q</span>(<span class="math-var">S<sub>t+1</sub>, a</span>) − <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>)]</div>
+          </div>
+        `,
+    extraCompare: true
+  },
+  {
+    id: 13,
+    section: `DP vs. RL`,
+    shortTitle: `1-step DP vs. RL`,
+    kicker: `Basics · 13 / 13`,
+    title: `One update step: Value Iteration vs. Q-learning`,
+    lead: `Comparing a single update at the same state s shows how known transition probabilities allow DP to jump straight to the optimal backup, while RL updates one action incrementally from a single observed transition.`,
+    bullets: [
+      `<strong>Same starting estimates at state <span class="math-var">s</span>:</strong> Both methods begin from the exact same current value table <span class="math-var">V</span><sub>old</sub> (with <span class="math-var">Q</span><sub>old</sub>(<span class="math-var">s, a</span>) = <span class="math-var">V</span><sub>old</sub>(<span class="math-var">s</span>))—only their access to <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) differs.`,
+      `<strong>Value Iteration (DP) — 1 full-model backup:</strong> Uses the known transition probabilities <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>) and rewards <span class="math-var">r</span> across <strong>all 4 actions</strong> <span class="math-var">a</span> ∈ 𝓐(<span class="math-var">s</span>), averages over all possible outcomes, and replaces <span class="math-var">V</span>(<span class="math-var">s</span>) directly with the maximum.`,
+      `<strong>Q-learning (RL) — 1 observed step:</strong> Has <strong>no</strong> model <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>); the agent tries <strong>one</strong> action <span class="math-var">A<sub>t</sub></span>, observes <strong>one</strong> realized pair (<span class="math-var">R<sub>t+1</sub>, S<sub>t+1</sub></span>), leaves the other 3 actions untouched, and nudges only <span class="math-var">Q</span>(<span class="math-var">S<sub>t</sub>, A<sub>t</sub></span>) by <span class="math-var">α</span>.`
+    ],
+    formulaLabel: `Single-Step Update Comparison at State s`,
+    formulaBlocks: [
+      {
+        tag: `DP · 1 Value Iteration Step (Known Model)`,
+        tex: String.raw`V_{\text{new}}(s) = \max_{a \in \mathcal{A}(s)} \sum_{s',\, r} p(s', r \mid s, a)\,\big[\,r + \gamma V_{\text{old}}(s')\,\big]`
+      },
+      {
+        tag: `RL · 1 Q-Learning Step (Single Observed Transition)`,
+        tex: String.raw`Q_{\text{new}}(s, a) = Q_{\text{old}}(s, a) + \alpha\,\Big[\,r + \gamma \max_{a'} Q_{\text{old}}(s', a') - Q_{\text{old}}(s, a)\,\Big]`
+      }
+    ],
+    formulaHtml: `
+          <div class="formula-stack">
+            <div><span class="formula-tag">DP</span> <span class="math-var">V</span><sub>new</sub>(<span class="math-var">s</span>) = max<sub><span class="math-var">a</span></sub> ∑<sub><span class="math-var">s′, r</span></sub> <span class="math-var">p</span>(<span class="math-var">s′, r</span> | <span class="math-var">s, a</span>)[<span class="math-var">r</span> + <span class="math-var">γ V</span><sub>old</sub>(<span class="math-var">s′</span>)]</div>
+            <div><span class="formula-tag">RL</span> <span class="math-var">Q</span><sub>new</sub>(<span class="math-var">s, a</span>) = <span class="math-var">Q</span><sub>old</sub>(<span class="math-var">s, a</span>) + <span class="math-var">α</span>[<span class="math-var">r</span> + <span class="math-var">γ</span> max<sub><span class="math-var">a′</span></sub> <span class="math-var">Q</span><sub>old</sub>(<span class="math-var">s′, a′</span>) − <span class="math-var">Q</span><sub>old</sub>(<span class="math-var">s, a</span>)]</div>
+          </div>
+        `
   }
 ];
 
@@ -623,6 +778,24 @@ function renderDotNav() {
   }).join(``);
 }
 
+function renderFormulaContent(slide) {
+  if (slide.formulaBlocks && typeof window.katex !== `undefined`) {
+    const hasTags = slide.formulaBlocks.some(b => Boolean(b.tag));
+    if (hasTags || slide.formulaBlocks.length > 1) {
+      return `<div class="formula-stack">${slide.formulaBlocks.map(b => {
+        const rendered = window.katex.renderToString(b.tex, { displayMode: true, throwOnError: false });
+        return `<div class="formula-subcard">
+              ${b.tag ? `<div class="formula-subcard-head">${b.tag}</div>` : ``}
+              <div class="formula-katex">${rendered}</div>
+            </div>`;
+      }).join(``)}</div>`;
+    }
+    const rendered = window.katex.renderToString(slide.formulaBlocks[0].tex, { displayMode: true, throwOnError: false });
+    return `<div class="formula-katex centered">${rendered}</div>`;
+  }
+  return slide.formulaHtml;
+}
+
 function renderLeftColumn(slide) {
   const container = document.getElementById(`slide-theory`);
   if (!container) return;
@@ -635,18 +808,16 @@ function renderLeftColumn(slide) {
               <h3>Dynamic Programming</h3>
               <ul>
                 <li>Requires known model <em>p</em>(<em>s′, r</em> | <em>s, a</em>)</li>
-                <li>Full-width expectation backups</li>
-                <li>Exhaustive sweeps over all states 𝓢</li>
-                <li>Suffers curse of dimensionality</li>
+                <li>Applies Bellman equations recursively (e.g., Value Iteration)</li>
+                <li>Banach fixed-point theorem guarantees convergence to <em>V*</em> and <em>Q*</em></li>
               </ul>
             </div>
             <div class="compare-card highlight">
               <h3>Reinforcement Learning</h3>
               <ul>
-                <li>Model-free: no transition table needed</li>
-                <li>Sample backups from (<em>s, a, r, s′</em>)</li>
-                <li>Online learning on visited states</li>
-                <li>Scales to high-dimensional portfolios</li>
+                <li>Model-free: no transition table <em>p</em>(<em>s′, r</em> | <em>s, a</em>) required</li>
+                <li>Learns incrementally from experienced steps (<em>S<sub>t</sub>, A<sub>t</sub>, R<sub>t+1</sub>, S<sub>t+1</sub></em>)</li>
+                <li>Applies the same Bellman logic through trial and error</li>
               </ul>
             </div>
           </div>
@@ -674,21 +845,26 @@ function renderLeftColumn(slide) {
         `;
   }
 
-  container.innerHTML = `
-        <p class="slide-kicker">${slide.kicker}</p>
-        <h2 class="slide-title">${slide.title}</h2>
-        <p class="slide-lead">${slide.lead}</p>
+  const bulletsHtml = `
         <ul class="bullet-list">
           ${slide.bullets.map(b => `<li>${b}</li>`).join(``)}
         </ul>
+      `;
+
+  const formulaBoxHtml = `
         <div class="formula-box">
           <div class="formula-label">
             <span>${slide.formulaLabel}</span>
-            <span class="chip">Key Formula</span>
           </div>
-          <div class="formula-expr">${slide.formulaHtml}</div>
-          <p class="formula-legend">${slide.formulaLegend}</p>
+          <div class="formula-expr">${renderFormulaContent(slide)}</div>
         </div>
+      `;
+
+  container.innerHTML = `
+        <p class="slide-kicker">Basics · ${slide.id} / ${SLIDES.length}</p>
+        <h2 class="slide-title">${slide.title}</h2>
+        <p class="slide-lead">${slide.lead}</p>
+        ${slide.formulaFirst ? `${formulaBoxHtml}${bulletsHtml}` : `${bulletsHtml}${formulaBoxHtml}`}
         ${extraHtml}
       `;
 }
@@ -787,6 +963,14 @@ function handleGridCellClick(s) {
       return;
     }
   }
+  if (slideNum === 13) {
+    if (!isTerminal(s)) {
+      appState.cmpState = s;
+      appState.cmpSampledOutcome = null;
+    }
+    renderRightColumn(SLIDES[appState.slideIndex]);
+    return;
+  }
   renderRightColumn(SLIDES[appState.slideIndex]);
 }
 
@@ -849,6 +1033,16 @@ function setValueMode(mode) {
   renderRightColumn(SLIDES[appState.slideIndex]);
 }
 
+function setBellmanExpMode(mode) {
+  appState.bellmanExpMode = mode;
+  renderRightColumn(SLIDES[appState.slideIndex]);
+}
+
+function setOptViewMode(mode) {
+  appState.optViewMode = mode;
+  renderRightColumn(SLIDES[appState.slideIndex]);
+}
+
 function setEvalPolicyKind(kind) {
   appState.evalPolicyKind = kind;
   renderRightColumn(SLIDES[appState.slideIndex]);
@@ -868,6 +1062,7 @@ function stepValueIteration() {
       nextQ[s][a] = sum;
     }
   }
+  appState.viPrevQ = appState.viQ;
   appState.viQ = nextQ;
   appState.viK += 1;
   appState.dpSweeps += 1;
@@ -875,6 +1070,7 @@ function stepValueIteration() {
 }
 
 function convergeValueIteration() {
+  appState.viPrevQ = appState.viQ;
   appState.viQ = solveOptimalQ(appState.gamma, appState.slipProb);
   appState.viK = 40;
   appState.dpSweeps += 1;
@@ -883,7 +1079,9 @@ function convergeValueIteration() {
 
 function resetValueIteration() {
   appState.viQ = createZeroQTable();
+  appState.viPrevQ = createZeroQTable();
   appState.viK = 0;
+  appState.dpSweeps = 0;
   renderRightColumn(SLIDES[appState.slideIndex]);
 }
 
@@ -906,6 +1104,24 @@ function triggerRunQLEpisode() {
   renderRightColumn(SLIDES[appState.slideIndex]);
 }
 
+function setCmpAction(a) {
+  appState.cmpAction = a;
+  appState.cmpSampledOutcome = null;
+  renderRightColumn(SLIDES[appState.slideIndex]);
+}
+
+function setCmpStochastic(isStoch) {
+  appState.cmpStochastic = Boolean(isStoch);
+  appState.cmpSampledOutcome = null;
+  renderRightColumn(SLIDES[appState.slideIndex]);
+}
+
+function resampleCmpOutcome() {
+  const slip = appState.cmpStochastic ? 0.2 : 0.0;
+  appState.cmpSampledOutcome = sampleTransition(appState.cmpState, appState.cmpAction, slip);
+  renderRightColumn(SLIDES[appState.slideIndex]);
+}
+
 // =========================================================================
 // RIGHT COLUMN RENDERER PER SLIDE
 // =========================================================================
@@ -913,6 +1129,8 @@ function renderRightColumn(slide) {
   const panel = document.getElementById(`grid-panel`);
   if (!panel) return;
   const n = slide.id;
+  panel.classList.toggle(`compact-panel`, n === 11);
+  requestAnimationFrame(fitSlideColumns);
 
   // SLIDE 1 & SLIDE 2: Manual / Step-by-step Agent-Environment Loop
   if (n === 1 || n === 2) {
@@ -980,13 +1198,13 @@ function renderRightColumn(slide) {
     const gridHtml = buildGridHtml({
       selectedState: s,
       pathSet: validNeighbors,
-      cellRenderer: (cellIdx) => `<span class="cell-center" style="font-size:0.75rem; color:var(--on-surface-variant);">${validNeighbors.has(cellIdx) ? `reach` : ``}</span>`
+      cellRenderer: (cellIdx) => `<span class="cell-center" style="color:var(--on-surface-variant);">${validNeighbors.has(cellIdx) ? `reach` : ``}</span>`
     });
     panel.innerHTML = `
           <div class="grid-panel-head">
             <div>
-              <p class="grid-panel-kicker">Interactive 5×5 Grid World</p>
-              <h3 class="grid-panel-title">State Space 𝓢 (22 accessible cells)</h3>
+              <p class="grid-panel-kicker">Grid World Example · 5×5 Board</p>
+              <h3 class="grid-panel-title">State Space 𝓢 &amp; Action Space 𝓐(s)</h3>
             </div>
             <span class="chip info">Selected: ${stateName(s)}</span>
           </div>
@@ -995,14 +1213,19 @@ function renderRightColumn(slide) {
             ${gridLegendHtml()}
           </div>
           <div class="readout-box">
-            <div class="readout-grid">
-              <div class="readout-cell"><small>State s</small><strong>${stateName(s)}</strong></div>
+            <dl class="spec-list">
+              <dt>State space 𝓢</dt>
+              <dd>22 accessible cells (<span class="math-mono">s0</span>–<span class="math-mono">s24</span>, excluding walls <span class="math-mono">s7, s12, s17</span>); start <span class="math-mono">s20</span>, goal <span class="math-mono">s4</span>, loss <span class="math-mono">s14</span>.</dd>
+              <dt>Action space 𝓐(s)</dt>
+              <dd>4 moves <span class="math-mono">{↑, →, ↓, ←}</span>; moving into a wall or border leaves the agent in <span class="math-var">s</span>.</dd>
+              <dt>Markov property</dt>
+              <dd>Knowing the current cell <span class="math-mono">${stateName(s)}</span> and move <span class="math-var">a</span> completely determines the next cell and reward—past path history adds nothing.</dd>
+            </dl>
+            <div class="readout-grid" style="border-top:1px solid var(--outline-variant); padding-top:0.4rem;">
+              <div class="readout-cell"><small>Selected s</small><strong>${stateName(s)}</strong></div>
               <div class="readout-cell"><small>Row, Col</small><strong>(${Math.floor(s / 5)}, ${s % 5})</strong></div>
               <div class="readout-cell"><small>Actions 𝓐(s)</small><strong>{↑, →, ↓, ←}</strong></div>
-              <div class="readout-cell"><small>Markov?</small><strong>Yes (cell suffices)</strong></div>
-            </div>
-            <div style="font-size:0.84rem; color:var(--on-surface-variant); border-top:1px solid var(--outline-variant); padding-top:0.35rem;">
-              Click any cell: knowing <strong>${stateName(s)}</strong> and action <strong>a</strong> completely determines the transition distribution to outlined reachable cells, independent of how you arrived at ${stateName(s)}.
+              <div class="readout-cell"><small>Reachable</small><strong>${validNeighbors.size} cells</strong></div>
             </div>
           </div>
         `;
@@ -1013,7 +1236,7 @@ function renderRightColumn(slide) {
   if (n === 4) {
     const s = isAccessible(appState.selectedState) && !isTerminal(appState.selectedState) ? appState.selectedState : 15;
     const a = appState.selectedAction;
-    const dist = getTransitionDist(s, a, appState.slipProb);
+    const dist = getTransitionDist(s, a, 0);
     const slipMap = new Map();
     for (const item of dist) {
       slipMap.set(item.next, item.role);
@@ -1028,26 +1251,22 @@ function renderRightColumn(slide) {
       slipMap,
       cellRenderer: (cellIdx) => {
         if (probLabelMap.has(cellIdx)) {
-          return `<span class="cell-center" style="font-size:0.82rem; color:var(--on-surface);">${probLabelMap.get(cellIdx)}</span>`;
+          return `<span class="cell-center" style="color:var(--on-surface);">${probLabelMap.get(cellIdx)}</span>`;
         }
         return ``;
       }
     });
 
-    const distText = dist.map(t =>
-      `p(${stateName(t.next)}, ${t.reward >= 0 ? `+` : ``}${t.reward.toFixed(2)} | ${stateName(s)}, ${ACTIONS[a].arrow}) = ${t.prob.toFixed(2)}`
-    ).join(`  ·  `);
+    const outcome = dist[0];
+    const distText = `p(${stateName(outcome.next)}, ${outcome.reward >= 0 ? `+` : ``}${outcome.reward.toFixed(2)} | ${stateName(s)}, ${ACTIONS[a].arrow}) = ${outcome.prob.toFixed(2)}`;
 
     panel.innerHTML = `
           <div class="grid-panel-head">
             <div>
-              <p class="grid-panel-kicker">Interactive 5×5 Grid World</p>
-              <h3 class="grid-panel-title">Transition &amp; Reward Dynamics p(s′, r | s, a)</h3>
+              <p class="grid-panel-kicker">Grid World Example · 5×5 Board</p>
+              <h3 class="grid-panel-title">Grid World Transitions &amp; Rewards</h3>
             </div>
-            <div class="seg-group" role="group" aria-label="Movement uncertainty">
-              <button type="button" class="btn ${appState.slipProb === 0 ? `active-seg` : ``}" onclick="setSlideSlip(0)">0% Slip</button>
-              <button type="button" class="btn ${appState.slipProb > 0 ? `active-seg` : ``}" onclick="setSlideSlip(0.2)">20% Slip</button>
-            </div>
+            <span class="chip info">From ${stateName(s)}</span>
           </div>
           <div class="grid-toolbar">
             <span style="font-size:0.84rem; font-weight:600;">Test action from ${stateName(s)}:</span>
@@ -1057,11 +1276,18 @@ function renderRightColumn(slide) {
           </div>
           <div class="grid-board-wrap">
             ${gridHtml}
-            ${gridLegendHtml([`<span class="legend-item"><i class="swatch goal"></i> Intended</span>`, `<span class="legend-item"><i class="swatch slip"></i> Lateral slip</span>`])}
+            ${gridLegendHtml([`<span class="legend-item"><i class="swatch goal"></i> Next state s′</span>`])}
           </div>
           <div class="readout-box">
-            <div style="font-family:var(--font-mono); font-size:0.8rem; color:var(--on-surface);">${distText}</div>
-            <div style="font-size:0.82rem; color:var(--on-surface-variant);">Click any non-terminal cell and action arrow to inspect how <span class="math-var">p</span>(<span class="math-var">s′, r | s, a</span>) splits probability mass.</div>
+            <div style="font-family:var(--font-mono); font-size:0.82rem; font-weight:600; color:var(--secondary);">${distText}</div>
+            <dl class="spec-list" style="border-top:1px solid var(--outline-variant); padding-top:0.4rem;">
+              <dt>Transitions</dt>
+              <dd>Deterministic moves in the chosen direction (<span class="math-mono">p = 1.00</span>); walls and outer edges keep the agent in <span class="math-var">s</span>.</dd>
+              <dt>Rewards 𝓡</dt>
+              <dd><span class="math-mono">+1</span> entering goal <span class="math-mono">s4</span> (ends episode), <span class="math-mono">−1</span> entering trap <span class="math-mono">s14</span> (ends episode), <span class="math-mono">−0.04</span> on any other step.</dd>
+              <dt>DP vs. RL</dt>
+              <dd>Knowing this complete rule table allows exact planning via DP; without it, a model-free RL agent learns from observed transitions.</dd>
+            </dl>
           </div>
         `;
     return;
@@ -1186,7 +1412,7 @@ function renderRightColumn(slide) {
       heatFn: (s) => heatClassForValue(evalRes.V[s]),
       cellRenderer: (cellIdx) => {
         if (isV) {
-          return `<span class="cell-center" style="font-size:0.78rem;">${evalRes.V[cellIdx].toFixed(2)}</span>`;
+          return `<span class="cell-center">${evalRes.V[cellIdx].toFixed(2)}</span>`;
         } else {
           const qRow = evalRes.Q[cellIdx];
           const maxQ = Math.max(...qRow);
@@ -1214,11 +1440,7 @@ function renderRightColumn(slide) {
             </div>
           </div>
           <div class="grid-toolbar">
-            <span style="font-size:0.84rem; font-weight:600;">Policy π:</span>
-            <div class="seg-group" role="group" aria-label="Evaluated policy">
-              <button type="button" class="btn ${appState.evalPolicyKind === `optimal_soft` ? `active-seg` : ``}" onclick="setEvalPolicyKind('optimal_soft')">ε-Soft Optimal</button>
-              <button type="button" class="btn ${appState.evalPolicyKind === `random` ? `active-seg` : ``}" onclick="setEvalPolicyKind('random')">Uniform Random</button>
-            </div>
+            <span class="chip info">Policy π: ε-Greedy (80% optimal, 20% random)</span>
           </div>
           <div class="grid-board-wrap">
             ${gridHtml}
@@ -1238,10 +1460,11 @@ function renderRightColumn(slide) {
     return;
   }
 
-  // SLIDE 8: Bellman Expectation Equation (NEW)
+  // SLIDE 8: Bellman Expectation Equations (V^π and Q^π)
   if (n === 8) {
     const evalRes = evaluatePolicy(appState.gamma, appState.slipProb, appState.evalPolicyKind);
     const sSel = isAccessible(appState.selectedState) && !isTerminal(appState.selectedState) ? appState.selectedState : 3;
+    const isV = appState.bellmanExpMode === `V`;
     const piProbs = getPolicyProbs(sSel, appState.evalPolicyKind, evalRes.optQ);
     const neighbors = new Set();
     for (let a = 0; a < 4; a++) {
@@ -1252,147 +1475,135 @@ function renderRightColumn(slide) {
       selectedState: sSel,
       pathSet: neighbors,
       heatFn: (s) => heatClassForValue(evalRes.V[s]),
-      cellRenderer: (cellIdx) => `<span class="cell-center" style="font-size:0.78rem;">${evalRes.V[cellIdx].toFixed(2)}</span>`
+      cellRenderer: (cellIdx) => {
+        if (isV) {
+          return `<span class="cell-center">${evalRes.V[cellIdx].toFixed(2)}</span>`;
+        } else {
+          const qRow = evalRes.Q[cellIdx];
+          const maxQ = Math.max(...qRow);
+          return `<div class="q-quads">
+                <span class="q-quad u ${Math.abs(qRow[0] - maxQ) < 1e-6 ? `best` : ``}">${qRow[0].toFixed(2)}</span>
+                <span class="q-quad r ${Math.abs(qRow[1] - maxQ) < 1e-6 ? `best` : ``}">${qRow[1].toFixed(2)}</span>
+                <span class="q-quad d ${Math.abs(qRow[2] - maxQ) < 1e-6 ? `best` : ``}">${qRow[2].toFixed(2)}</span>
+                <span class="q-quad l ${Math.abs(qRow[3] - maxQ) < 1e-6 ? `best` : ``}">${qRow[3].toFixed(2)}</span>
+              </div>`;
+        }
+      }
     });
 
-    const terms = ACTIONS.map((act, a) => {
-      const dist = getTransitionDist(sSel, a, appState.slipProb);
-      let expQ = 0;
-      for (const t of dist) {
-        const vNext = isTerminal(t.next) ? 0 : evalRes.V[t.next];
-        expQ += t.prob * (t.reward + appState.gamma * vNext);
-      }
-      return `${piProbs[a].toFixed(2)}×(${expQ.toFixed(2)})`;
-    }).join(` + `);
+    const aSel = appState.selectedAction;
+    const vTerms = ACTIONS.map((act, a) => `${piProbs[a].toFixed(2)}×(${evalRes.Q[sSel][a].toFixed(2)})`).join(` + `);
+    const qStep = stepDeterministic(sSel, aSel);
+    const nextV = isTerminal(qStep.next) ? 0 : evalRes.V[qStep.next];
 
     panel.innerHTML = `
           <div class="grid-panel-head">
             <div>
               <p class="grid-panel-kicker">Interactive 5×5 Grid World</p>
-              <h3 class="grid-panel-title">One-Step Bellman Expectation Backup for V<sup>π</sup>(s)</h3>
+              <h3 class="grid-panel-title">${isV ? `Bellman Expectation Check for V<sup>π</sup>(s)` : `Bellman Expectation Check for Q<sup>π</sup>(s, a)`}</h3>
             </div>
-            <div class="seg-group" role="group" aria-label="Evaluated policy">
-              <button type="button" class="btn ${appState.evalPolicyKind === `optimal_soft` ? `active-seg` : ``}" onclick="setEvalPolicyKind('optimal_soft')">ε-Soft Optimal</button>
-              <button type="button" class="btn ${appState.evalPolicyKind === `random` ? `active-seg` : ``}" onclick="setEvalPolicyKind('random')">Uniform Random</button>
+            <div class="seg-group" role="group" aria-label="Bellman expectation view">
+              <button type="button" class="btn ${isV ? `active-seg` : ``}" onclick="setBellmanExpMode('V')">V<sup>π</sup>(s)</button>
+              <button type="button" class="btn ${!isV ? `active-seg` : ``}" onclick="setBellmanExpMode('Q')">Q<sup>π</sup>(s,a)</button>
             </div>
+          </div>
+          <div class="grid-toolbar">
+            <span class="chip info">Policy π: ε-Greedy (80% optimal, 20% random)</span>
+            ${!isV ? `<div class="dpad">${ACTIONS.map(act => `<button type="button" class="btn ${aSel === act.id ? `primary` : ``}" onclick="setSelectedAction(${act.id})">${act.arrow}</button>`).join(``)}</div>` : ``}
           </div>
           <div class="grid-board-wrap">
             ${gridHtml}
             ${gridLegendHtml()}
           </div>
           <div class="readout-box">
-            <div style="font-size:0.84rem; font-weight:700; color:var(--secondary);">
-              Bellman check at ${stateName(sSel)} (outlined cells = successor states s′):
-            </div>
-            <div style="font-family:var(--font-mono); font-size:0.78rem; color:var(--on-surface);">
-              V<sup>π</sup>(${stateName(sSel)}) = ${terms} = <strong>${evalRes.V[sSel].toFixed(3)}</strong>
-            </div>
+            ${isV
+        ? `<div style="font-size:0.84rem; font-weight:700; color:var(--secondary);">
+                   At ${stateName(sSel)} (outlined cells = successor states s′):
+                 </div>
+                 <div style="font-family:var(--font-mono); font-size:0.78rem; color:var(--on-surface);">
+                   V<sup>π</sup>(${stateName(sSel)}) = ${vTerms} = <strong>${evalRes.V[sSel].toFixed(3)}</strong>
+                 </div>`
+        : `<div style="font-size:0.84rem; font-weight:700; color:var(--secondary);">
+                   At (${stateName(sSel)}, ${ACTIONS[aSel].arrow}) → ${stateName(qStep.next)}:
+                 </div>
+                 <div style="font-family:var(--font-mono); font-size:0.78rem; color:var(--on-surface);">
+                   Q<sup>π</sup>(${stateName(sSel)}, ${ACTIONS[aSel].arrow}) = ${qStep.reward >= 0 ? `+` : ``}${qStep.reward.toFixed(2)} + ${appState.gamma.toFixed(2)} × V<sup>π</sup>(${stateName(qStep.next)}) [${nextV.toFixed(3)}] = <strong>${evalRes.Q[sSel][aSel].toFixed(3)}</strong>
+                 </div>`
+      }
           </div>
         `;
     return;
   }
 
-  // SLIDE 9: Bellman Optimality Equation Q*(s, a)
+  // SLIDE 9: Bellman Optimality Equations (V* and Q* and their relations)
   if (n === 9) {
-    const sSel = isAccessible(appState.selectedState) && !isTerminal(appState.selectedState) ? appState.selectedState : 3;
+    const optQ = solveOptimalQ(appState.gamma, appState.slipProb);
+    const sSel = isAccessible(appState.selectedState) && !isTerminal(appState.selectedState) ? appState.selectedState : 2;
+    const isV = appState.optViewMode === `V`;
+
     const gridHtml = buildGridHtml({
       selectedState: sSel,
-      heatFn: (s) => heatClassForValue(Math.max(...appState.viQ[s])),
+      heatFn: (s) => heatClassForValue(Math.max(...optQ[s])),
       cellRenderer: (cellIdx) => {
-        const qRow = appState.viQ[cellIdx];
+        const qRow = optQ[cellIdx];
         const maxQ = Math.max(...qRow);
-        return `<div class="q-quads">
-              <span class="q-quad u ${Math.abs(qRow[0] - maxQ) < 1e-6 && maxQ !== 0 ? `best` : ``}">${qRow[0].toFixed(2)}</span>
-              <span class="q-quad r ${Math.abs(qRow[1] - maxQ) < 1e-6 && maxQ !== 0 ? `best` : ``}">${qRow[1].toFixed(2)}</span>
-              <span class="q-quad d ${Math.abs(qRow[2] - maxQ) < 1e-6 && maxQ !== 0 ? `best` : ``}">${qRow[2].toFixed(2)}</span>
-              <span class="q-quad l ${Math.abs(qRow[3] - maxQ) < 1e-6 && maxQ !== 0 ? `best` : ``}">${qRow[3].toFixed(2)}</span>
-            </div>`;
+        if (isV) {
+          const ba = deterministicBestAction(qRow);
+          return `<span class="cell-center">${ACTIONS[ba].arrow} ${maxQ.toFixed(2)}</span>`;
+        } else {
+          return `<div class="q-quads">
+                <span class="q-quad u ${Math.abs(qRow[0] - maxQ) < 1e-6 ? `best` : ``}">${qRow[0].toFixed(2)}</span>
+                <span class="q-quad r ${Math.abs(qRow[1] - maxQ) < 1e-6 ? `best` : ``}">${qRow[1].toFixed(2)}</span>
+                <span class="q-quad d ${Math.abs(qRow[2] - maxQ) < 1e-6 ? `best` : ``}">${qRow[2].toFixed(2)}</span>
+                <span class="q-quad l ${Math.abs(qRow[3] - maxQ) < 1e-6 ? `best` : ``}">${qRow[3].toFixed(2)}</span>
+              </div>`;
+        }
       }
     });
 
-    const bestA = deterministicBestAction(appState.viQ[sSel]);
-    const bestQ = Math.max(...appState.viQ[sSel]);
+    const qSel = optQ[sSel];
+    const vStar = Math.max(...qSel);
+    const bestActs = ACTIONS.filter((act, idx) => Math.abs(qSel[idx] - vStar) < 1e-6);
+    const bestActsLabel = bestActs.map(act => `${act.arrow} ${act.label}`).join(` / `);
+    const primaryBest = bestActs[0];
+    const bestStep = stepDeterministic(sSel, primaryBest.id);
+    const bestNextV = isTerminal(bestStep.next) ? 0 : Math.max(...optQ[bestStep.next]);
 
     panel.innerHTML = `
           <div class="grid-panel-head">
             <div>
               <p class="grid-panel-kicker">Interactive 5×5 Grid World</p>
-              <h3 class="grid-panel-title">Value Iteration for Q*(s, a)</h3>
+              <h3 class="grid-panel-title">${isV ? `Optimal Values V*(s) &amp; Policy π*(s)` : `Optimal Action Values Q*(s, a)`}</h3>
             </div>
-            <span class="chip info">Iteration k = ${appState.viK}</span>
-          </div>
-          <div class="grid-toolbar">
-            <button type="button" class="btn primary" onclick="stepValueIteration()">Step Iteration (+1)</button>
-            <button type="button" class="btn green" onclick="convergeValueIteration()">Converge Q*</button>
-            <button type="button" class="btn" onclick="resetValueIteration()">Reset Q₀ = 0</button>
+            <div class="seg-group" role="group" aria-label="Optimal value view">
+              <button type="button" class="btn ${isV ? `active-seg` : ``}" onclick="setOptViewMode('V')">V*(s) &amp; π*</button>
+              <button type="button" class="btn ${!isV ? `active-seg` : ``}" onclick="setOptViewMode('Q')">Q*(s,a)</button>
+            </div>
           </div>
           <div class="grid-board-wrap">
             ${gridHtml}
             ${gridLegendHtml()}
           </div>
           <div class="readout-box">
-            <div class="readout-grid">
-              <div class="readout-cell"><small>State s</small><strong>${stateName(sSel)}</strong></div>
-              <div class="readout-cell"><small>Best Action a*</small><strong>${ACTIONS[bestA].arrow} ${ACTIONS[bestA].label}</strong></div>
-              <div class="readout-cell"><small>V<sub>k</sub>(s) = max Q</small><strong>${bestQ.toFixed(3)}</strong></div>
-              <div class="readout-cell"><small>Backups / Sweep</small><strong>80 pairs</strong></div>
+            <div style="font-size:0.84rem;">
+              <strong>At ${stateName(sSel)}:</strong>
+              <span class="math-mono">V*(${stateName(sSel)}) = ${vStar.toFixed(3)}</span> ·
+              <span class="math-mono">π*(${stateName(sSel)}) ∈ {${bestActsLabel}}</span>
+            </div>
+            <div style="font-family:var(--font-mono); font-size:0.78rem; color:var(--secondary); border-top:1px solid var(--outline-variant); padding-top:0.35rem;">
+              Bellman optimality check (${primaryBest.arrow} → ${stateName(bestStep.next)}):
+              ${bestStep.reward >= 0 ? `+` : ``}${bestStep.reward.toFixed(2)} + ${appState.gamma.toFixed(2)} × V*(${stateName(bestStep.next)}) [${bestNextV.toFixed(3)}] = <strong>${vStar.toFixed(3)}</strong>
+            </div>
+            <div class="readout-grid" style="border-top:1px solid var(--outline-variant); padding-top:0.35rem;">
+              ${ACTIONS.map((act, i) => `<div class="readout-cell"><small>Q*(${stateName(sSel)}, ${act.arrow})</small><strong>${qSel[i].toFixed(3)}</strong></div>`).join(``)}
             </div>
           </div>
         `;
     return;
   }
 
-  // SLIDE 10: Dynamic Programming vs. Reinforcement Learning (NEW)
+  // SLIDE 10: Q-Learning (learn from one observed step)
   if (n === 10) {
-    const showDP = appState.dpVsRlMode === `dp`;
-    const tableToShow = showDP ? appState.viQ : appState.qlQ;
-    const gridHtml = buildGridHtml({
-      agentPos: showDP ? null : appState.qlAgentPos,
-      selectedState: appState.selectedState,
-      heatFn: (s) => heatClassForValue(Math.max(...tableToShow[s])),
-      cellRenderer: (cellIdx) => {
-        const v = Math.max(...tableToShow[cellIdx]);
-        const ba = deterministicBestAction(tableToShow[cellIdx]);
-        const allZero = tableToShow[cellIdx].every(x => Math.abs(x) < 1e-9);
-        return `<span class="cell-center" style="font-size:0.78rem;">${allZero ? `0.00` : `${ACTIONS[ba].arrow} ${v.toFixed(2)}`}</span>`;
-      }
-    });
-
-    panel.innerHTML = `
-          <div class="grid-panel-head">
-            <div>
-              <p class="grid-panel-kicker">Interactive 5×5 Grid World</p>
-              <h3 class="grid-panel-title">${showDP ? `DP: Full-Model Sweeps` : appState.dpVsRlMode === `rl` ? `RL: Sampled Online Updates` : `DP Sweeps vs. RL Sample Steps`}</h3>
-            </div>
-            <div class="seg-group" role="group" aria-label="Inspect DP or RL">
-              <button type="button" class="btn ${appState.dpVsRlMode === `compare` ? `active-seg` : ``}" onclick="setDpVsRlMode('compare')">Compare</button>
-              <button type="button" class="btn ${appState.dpVsRlMode === `dp` ? `active-seg` : ``}" onclick="setDpVsRlMode('dp')">DP Grid</button>
-              <button type="button" class="btn ${appState.dpVsRlMode === `rl` ? `active-seg` : ``}" onclick="setDpVsRlMode('rl')">RL Grid</button>
-            </div>
-          </div>
-          <div class="grid-toolbar">
-            <button type="button" class="btn" onclick="triggerSingleDPSweep(); setDpVsRlMode('dp');">Run 1 DP Sweep (80 pairs)</button>
-            <button type="button" class="btn primary" onclick="triggerSingleRLSample(); setDpVsRlMode('rl');">Run 1 RL Sample (1 pair)</button>
-            <button type="button" class="btn green" onclick="trainQLEpisodes(25); setDpVsRlMode('rl');">Train 25 RL Episodes</button>
-          </div>
-          <div class="grid-board-wrap">
-            ${gridHtml}
-            ${gridLegendHtml()}
-          </div>
-          <div class="readout-box">
-            <div class="readout-grid">
-              <div class="readout-cell"><small>DP Sweeps</small><strong>${appState.dpSweeps} (${appState.dpSweeps * 80} backups)</strong></div>
-              <div class="readout-cell"><small>RL Samples</small><strong>${appState.rlSampleCount} updates</strong></div>
-              <div class="readout-cell"><small>RL Episodes</small><strong>${appState.qlEpisodes}</strong></div>
-              <div class="readout-cell"><small>RL Coverage</small><strong>${Math.round((appState.qlVisitedPairs.size / 80) * 100)}%</strong></div>
-            </div>
-          </div>
-        `;
-    return;
-  }
-
-  // SLIDE 11: Q-Learning (learn from one observed step)
-  if (n === 11) {
     const lu = appState.qlLastUpdate;
     const gridHtml = buildGridHtml({
       agentPos: appState.qlAgentPos,
@@ -1413,16 +1624,16 @@ function renderRightColumn(slide) {
 
     const updateDetail = lu
       ? `<div style="font-size:0.83rem; font-weight:700; color:${lu.terminalNext ? `var(--secondary)` : `var(--primary)`};">
-               Last step: (${stateName(lu.s)}, ${ACTIONS[lu.a].arrow}, ${lu.r >= 0 ? `+` : ``}${lu.r.toFixed(2)}, ${stateName(lu.sNext)})
-               ${lu.terminalNext ? ` — Terminal s′ reached (maxₐ′ Q(s′,a′) = 0)` : ``}
+               (S<sub>t</sub>, A<sub>t</sub>, R<sub>t+1</sub>, S<sub>t+1</sub>) = (${stateName(lu.s)}, ${ACTIONS[lu.a].arrow}, ${lu.r >= 0 ? `+` : ``}${lu.r.toFixed(2)}, ${stateName(lu.sNext)})
+               ${lu.terminalNext ? ` — Terminal S<sub>t+1</sub> (max<sub>a</sub> Q(S<sub>t+1</sub>, a) = 0)` : ``}
              </div>
              <div style="font-family:var(--font-mono); font-size:0.78rem; color:var(--on-surface);">
                Target = ${lu.r.toFixed(2)} + ${appState.gamma.toFixed(2)}×${lu.nextMax.toFixed(3)} = ${lu.tdTarget.toFixed(3)} &nbsp;|&nbsp;
-               δ = ${lu.tdError.toFixed(3)} &nbsp;|&nbsp;
-               Q<sub>new</sub> = ${lu.newQ.toFixed(3)}
+               δ<sub>t</sub> = ${lu.tdError.toFixed(3)} &nbsp;|&nbsp;
+               Q<sub>new</sub>(${stateName(lu.s)}, ${ACTIONS[lu.a].arrow}) = ${lu.newQ.toFixed(3)}
              </div>`
       : `<div style="font-size:0.84rem; color:var(--on-surface-variant);">
-               Click <strong>Step Once</strong> or <strong>Run 1 Episode</strong> to observe a live (s, a, r, s′) transition and watch its TD target, TD error δ, and Q-value update.
+               Click <strong>Step Once</strong> or <strong>Run 1 Episode</strong> to observe a live (S<sub>t</sub>, A<sub>t</sub>, R<sub>t+1</sub>, S<sub>t+1</sub>) transition and watch its TD target, TD error δ<sub>t</sub>, and Q-value update.
              </div>`;
 
     panel.innerHTML = `
@@ -1450,14 +1661,14 @@ function renderRightColumn(slide) {
     return;
   }
 
-  // SLIDE 12: Exploration and the settings alpha, gamma, epsilon
-  if (n === 12) {
+  // SLIDE 11: Exploration and the settings alpha, gamma, epsilon
+  if (n === 11) {
     const gridHtml = buildGridHtml({
       heatFn: (s) => heatClassForValue(Math.max(...appState.qlQ[s])),
       cellRenderer: (cellIdx) => {
         const qRow = appState.qlQ[cellIdx];
         const allZero = qRow.every(x => Math.abs(x) < 1e-9);
-        if (allZero) return `<span class="cell-center" style="font-size:0.76rem; color:var(--on-surface-variant);">0.00</span>`;
+        if (allZero) return `<span class="cell-center" style="color:var(--on-surface-variant);">0.00</span>`;
         const ba = deterministicBestAction(qRow);
         return `<span class="cell-center big-arrow">${ACTIONS[ba].arrow}</span>`;
       }
@@ -1484,18 +1695,18 @@ function renderRightColumn(slide) {
           <div class="grid-board-wrap">
             ${gridHtml}
           </div>
-          <div class="slider-group">
+          <div class="slider-group inline-3">
             <div class="slider-item">
-              <label for="s12-alpha">Learning rate α (hyperparameter) <output>${appState.alpha.toFixed(2)}</output></label>
-              <input id="s12-alpha" type="range" min="0.05" max="1.00" step="0.05" value="${appState.alpha}" oninput="setAlphaFromSlider(this.value)">
+              <label for="s11-alpha">α (rate) <output>${appState.alpha.toFixed(2)}</output></label>
+              <input id="s11-alpha" type="range" min="0.05" max="1.00" step="0.05" value="${appState.alpha}" oninput="setAlphaFromSlider(this.value)">
             </div>
             <div class="slider-item">
-              <label for="s12-epsilon">Exploration ε (hyperparameter) <output>${appState.epsilon.toFixed(2)}</output></label>
-              <input id="s12-epsilon" type="range" min="0.00" max="1.00" step="0.05" value="${appState.epsilon}" oninput="setEpsilonFromSlider(this.value)">
+              <label for="s11-epsilon">ε (explore) <output>${appState.epsilon.toFixed(2)}</output></label>
+              <input id="s11-epsilon" type="range" min="0.00" max="1.00" step="0.05" value="${appState.epsilon}" oninput="setEpsilonFromSlider(this.value)">
             </div>
             <div class="slider-item">
-              <label for="s12-gamma">Discount factor γ (problem objective) <output>${appState.gamma.toFixed(2)}</output></label>
-              <input id="s12-gamma" type="range" min="0.10" max="0.99" step="0.01" value="${appState.gamma}" oninput="setGammaFromSlider(this.value)">
+              <label for="s11-gamma">γ (discount) <output>${appState.gamma.toFixed(2)}</output></label>
+              <input id="s11-gamma" type="range" min="0.10" max="0.99" step="0.01" value="${appState.gamma}" oninput="setGammaFromSlider(this.value)">
             </div>
           </div>
           <div class="mini-chart-wrap">
@@ -1504,6 +1715,236 @@ function renderRightColumn(slide) {
               <span>${appState.qlEpisodes} episodes</span>
             </div>
             ${chartSvg}
+          </div>
+        `;
+    return;
+  }
+
+  // SLIDE 12: Dynamic Programming vs. Reinforcement Learning
+  if (n === 12) {
+    const showDP = appState.dpVsRlMode === `dp`;
+    const optQ = solveOptimalQ(appState.gamma, appState.slipProb);
+    const sSel = isAccessible(appState.selectedState) && !isTerminal(appState.selectedState) ? appState.selectedState : 2;
+    let dpMaxErr = 0;
+    for (let s = 0; s < 25; s++) {
+      if (!isAccessible(s) || isTerminal(s)) continue;
+      const vStar = Math.max(...optQ[s]);
+      const vCurr = Math.max(...appState.viQ[s]);
+      dpMaxErr = Math.max(dpMaxErr, Math.abs(vCurr - vStar));
+    }
+
+    const dpNeighbors = new Set();
+    if (showDP) {
+      for (let a = 0; a < 4; a++) dpNeighbors.add(stepDeterministic(sSel, a).next);
+    }
+
+    const tableToShow = showDP ? appState.viQ : appState.qlQ;
+    const gridHtml = buildGridHtml({
+      agentPos: showDP ? null : appState.qlAgentPos,
+      selectedState: showDP ? sSel : (appState.qlLastUpdate ? appState.qlLastUpdate.s : sSel),
+      pathSet: showDP ? dpNeighbors : null,
+      heatFn: (s) => heatClassForValue(Math.max(...tableToShow[s])),
+      cellRenderer: (cellIdx) => {
+        const row = tableToShow[cellIdx];
+        const v = Math.max(...row);
+        const ba = deterministicBestAction(row);
+        const allEqual = row.every(x => Math.abs(x - row[0]) < 1e-9);
+        return `<span class="cell-center">${allEqual ? v.toFixed(2) : `${ACTIONS[ba].arrow} ${v.toFixed(2)}`}</span>`;
+      }
+    });
+
+    // Step-by-step calculation detail (DP Value Iteration vs. RL single step)
+    let calcDetailHtml = ``;
+    if (showDP) {
+      const kPrev = appState.viK === 0 ? 0 : appState.viK - 1;
+      const kNext = appState.viK === 0 ? 1 : appState.viK;
+      const srcQ = appState.viK === 0 ? appState.viQ : appState.viPrevQ;
+      const vBefore = Math.max(...srcQ[sSel]);
+      const actionCalcs = ACTIONS.map((act) => {
+        const st = stepDeterministic(sSel, act.id);
+        const vNextPrev = isTerminal(st.next) ? 0 : Math.max(...srcQ[st.next]);
+        const val = st.reward + appState.gamma * vNextPrev;
+        return { act, next: st.next, reward: st.reward, vNextPrev, val };
+      });
+      const maxVal = Math.max(...actionCalcs.map(c => c.val));
+      const stateDelta = Math.abs(maxVal - vBefore);
+      const isStateFixed = appState.viK > 0 && stateDelta < 1e-6;
+      const isGridFixed = appState.viK > 0 && dpMaxErr < 1e-6;
+      const headerLine = appState.viK === 0
+        ? `Preview next sweep (V<sub>0</sub> → V<sub>1</sub>) at <strong>${stateName(sSel)}</strong> (deterministic p = 1 per action):`
+        : `Sweep k = ${kPrev} → ${kNext} at <strong>${stateName(sSel)}</strong> (deterministic p = 1 per action):`;
+      const maxList = actionCalcs.map(c => c.val.toFixed(2)).join(`, `);
+
+      calcDetailHtml = `
+            <div style="font-size:0.8rem; color:var(--secondary); font-weight:600;">${headerLine}</div>
+            <div class="vi-calc-grid">
+              ${actionCalcs.map(c => {
+                const isBest = Math.abs(c.val - maxVal) < 1e-6;
+                const rStr = `${c.reward >= 0 ? `+` : ``}${c.reward.toFixed(2)}`;
+                return `<div class="vi-calc-item ${isBest ? `best` : ``}">
+                  ${c.act.arrow} ${stateName(c.next)}: ${rStr} + ${appState.gamma.toFixed(2)}×${c.vNextPrev.toFixed(2)} = ${c.val.toFixed(2)}${isBest ? ` ✓` : ``}
+                </div>`;
+              }).join(``)}
+            </div>
+            <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--on-surface); border-top:1px dashed var(--outline-variant); padding-top:0.35rem;">
+              V<sub>${kNext}</sub>(${stateName(sSel)}) = max(${maxList}) = <strong>${maxVal.toFixed(2)}</strong>
+              &nbsp;|&nbsp; |V<sub>${kNext}</sub> − V<sub>${kPrev}</sub>| = <strong>${stateDelta.toFixed(3)}</strong>
+              ${isGridFixed ? ` <span style="color:var(--secondary); font-weight:700;">✓ Fixed point V* reached everywhere</span>` : isStateFixed ? ` <span style="color:var(--secondary); font-weight:700;">✓ Fixed point at ${stateName(sSel)}</span>` : ``}
+            </div>
+          `;
+    } else {
+      const lu = appState.qlLastUpdate;
+      calcDetailHtml = lu
+        ? `<div style="font-size:0.8rem; font-weight:700; color:var(--primary);">
+               Last RL step: (${stateName(lu.s)}, ${ACTIONS[lu.a].arrow}, ${lu.r >= 0 ? `+` : ``}${lu.r.toFixed(2)}, ${stateName(lu.sNext)})
+             </div>
+             <div style="font-family:var(--font-mono); font-size:0.76rem; color:var(--on-surface);">
+               Q<sub>new</sub> = ${lu.oldQ.toFixed(2)} + ${appState.alpha.toFixed(2)}×[${lu.r.toFixed(2)} + ${appState.gamma.toFixed(2)}×${lu.nextMax.toFixed(2)} − ${lu.oldQ.toFixed(2)}] = <strong>${lu.newQ.toFixed(3)}</strong>
+             </div>`
+        : `<div style="font-size:0.8rem; color:var(--on-surface-variant);">
+               Click <strong>Run 1 RL Step</strong> to inspect a single observed Q-learning update without using the model.
+             </div>`;
+    }
+
+    panel.innerHTML = `
+          <div class="grid-panel-head">
+            <div>
+              <p class="grid-panel-kicker">Interactive 5×5 Grid World</p>
+              <h3 class="grid-panel-title">${showDP ? `DP: Recursive Value Iteration (k = ${appState.viK})` : `RL: Sampled Q-Learning Updates`}</h3>
+            </div>
+            <div class="seg-group" role="group" aria-label="Inspect DP or RL">
+              <button type="button" class="btn ${showDP ? `active-seg` : ``}" onclick="setDpVsRlMode('dp')">DP Grid</button>
+              <button type="button" class="btn ${!showDP ? `active-seg` : ``}" onclick="setDpVsRlMode('rl')">RL Grid</button>
+            </div>
+          </div>
+          <div class="grid-toolbar">
+            <button type="button" class="btn" onclick="triggerSingleDPSweep(); setDpVsRlMode('dp');">Run 1 DP Sweep</button>
+            <button type="button" class="btn primary" onclick="triggerSingleRLSample(); setDpVsRlMode('rl');">Run 1 RL Step</button>
+            <button type="button" class="btn green" onclick="trainQLEpisodes(25); setDpVsRlMode('rl');">Train 25 RL Episodes</button>
+            <button type="button" class="btn" onclick="resetValueIteration()">Reset DP</button>
+          </div>
+          <div class="grid-board-wrap">
+            ${gridHtml}
+            ${gridLegendHtml()}
+          </div>
+          <div class="readout-box">
+            ${calcDetailHtml}
+            <div class="readout-grid" style="border-top:1px solid var(--outline-variant); padding-top:0.35rem;">
+              <div class="readout-cell"><small>DP Sweeps (k)</small><strong>${appState.viK}</strong></div>
+              <div class="readout-cell"><small>max |V<sub>k</sub> − V*|</small><strong>${dpMaxErr.toFixed(3)}</strong></div>
+              <div class="readout-cell"><small>RL Steps</small><strong>${appState.rlSampleCount}</strong></div>
+              <div class="readout-cell"><small>RL Episodes</small><strong>${appState.qlEpisodes}</strong></div>
+            </div>
+          </div>
+        `;
+    return;
+  }
+
+  // SLIDE 13: One Update Step Comparison (Value Iteration vs. Q-Learning)
+  if (n === 13) {
+    const sSel = isAccessible(appState.cmpState) && !isTerminal(appState.cmpState) ? appState.cmpState : 2;
+    const aSel = appState.cmpAction;
+    const slip = appState.cmpStochastic ? 0.2 : 0.0;
+    const g = appState.gamma;
+    const alpha = appState.alpha;
+    const vOldS = SNAPSHOT_V[sSel];
+
+    // Evaluate ALL 4 actions via known model p(s', r | s, a) for DP
+    const dpActions = ACTIONS.map((act) => {
+      const dist = getTransitionDist(sSel, act.id, slip);
+      let expectedVal = 0;
+      for (const t of dist) {
+        const vNext = isTerminal(t.next) ? 0 : SNAPSHOT_V[t.next];
+        expectedVal += t.prob * (t.reward + g * vNext);
+      }
+      return { act, dist, expectedVal };
+    });
+    const dpMaxVal = Math.max(...dpActions.map(d => d.expectedVal));
+    const dpBest = dpActions.find(d => Math.abs(d.expectedVal - dpMaxVal) < 1e-6);
+
+    // Highlight reachable states for the selected action aSel
+    const chosenDist = dpActions[aSel].dist;
+    const slipMap = new Map();
+    for (const item of chosenDist) {
+      slipMap.set(item.next, item.role);
+    }
+
+    // Single observed transition for RL on action aSel
+    if (!appState.cmpSampledOutcome) {
+      const intended = chosenDist.find(t => t.role === `intended`) || chosenDist[0];
+      appState.cmpSampledOutcome = { next: intended.next, reward: intended.reward };
+    }
+    const obs = appState.cmpSampledOutcome;
+    const obsNextV = isTerminal(obs.next) ? 0 : SNAPSHOT_V[obs.next];
+    const rlTarget = obs.reward + g * obsNextV;
+    const rlDelta = rlTarget - vOldS;
+    const rlNewQ = vOldS + alpha * rlDelta;
+
+    const modelSummary = chosenDist.map(t =>
+      `p(${stateName(t.next)}, ${t.reward >= 0 ? `+` : ``}${t.reward.toFixed(2)} | ${stateName(sSel)}, ${ACTIONS[aSel].arrow}) = ${t.prob.toFixed(2)}`
+    ).join(` · `);
+
+    const gridHtml = buildGridHtml({
+      selectedState: sSel,
+      slipMap,
+      heatFn: (s) => heatClassForValue(SNAPSHOT_V[s]),
+      cellRenderer: (cellIdx) => `<span class="cell-center">${SNAPSHOT_V[cellIdx].toFixed(2)}</span>`
+    });
+
+    panel.innerHTML = `
+          <div class="grid-panel-head">
+            <div>
+              <p class="grid-panel-kicker">Single-Step Anatomy · Click Any Cell</p>
+              <h3 class="grid-panel-title">1 Update at ${stateName(sSel)} (V<sub>old</sub> = ${vOldS.toFixed(2)}, α = ${alpha.toFixed(2)}, γ = ${g.toFixed(2)})</h3>
+            </div>
+            <div class="seg-group" role="group" aria-label="Transition model">
+              <button type="button" class="btn ${!appState.cmpStochastic ? `active-seg` : ``}" onclick="setCmpStochastic(false)">Deterministic (p=1)</button>
+              <button type="button" class="btn ${appState.cmpStochastic ? `active-seg` : ``}" onclick="setCmpStochastic(true)">Stochastic (80/10/10)</button>
+            </div>
+          </div>
+          <div class="grid-toolbar">
+            <span style="font-size:0.8rem; font-weight:600;">RL action A<sub>t</sub> from ${stateName(sSel)}:</span>
+            <div class="dpad">
+              ${ACTIONS.map(act => `<button type="button" class="btn ${aSel === act.id ? `primary` : ``}" onclick="setCmpAction(${act.id})">${act.arrow}</button>`).join(``)}
+            </div>
+            ${appState.cmpStochastic ? `<button type="button" class="btn green" onclick="resampleCmpOutcome()">Resample Outcome</button>` : ``}
+          </div>
+          <div class="grid-board-wrap">
+            ${gridHtml}
+            ${gridLegendHtml(appState.cmpStochastic ? [`<span class="legend-item"><i class="swatch goal"></i> 80% intended</span>`, `<span class="legend-item"><i class="swatch slip"></i> 10% lateral slip</span>`] : [`<span class="legend-item"><i class="swatch goal"></i> Next s′ (p=1)</span>`])}
+          </div>
+          <div class="readout-box" style="gap:0.4rem;">
+            <div style="font-family:var(--font-mono); font-size:0.72rem; color:var(--on-surface-variant);">
+              <strong>True dynamics for (${stateName(sSel)}, ${ACTIONS[aSel].arrow}):</strong> ${modelSummary}
+            </div>
+            <div class="step-compare-grid">
+              <div class="step-compare-card dp-card">
+                <div class="step-compare-head">
+                  <span>DP · 1 Value Iteration Step</span>
+                  <span>Uses p(s′,r|s,a)</span>
+                </div>
+                <div class="step-compare-mono">
+                  Evaluates <strong>all 4 actions</strong> via known model:<br>
+                  ${dpActions.map(d => `${d.act.arrow}: ${d.expectedVal.toFixed(2)}${Math.abs(d.expectedVal - dpMaxVal) < 1e-6 ? `✓` : ``}`).join(` &nbsp; `)}
+                </div>
+                <div class="step-compare-result">
+                  V<sub>old</sub>(${stateName(sSel)}) = ${vOldS.toFixed(2)} → V<sub>new</sub> = ${dpMaxVal.toFixed(3)} (best ${dpBest.act.arrow})
+                </div>
+              </div>
+              <div class="step-compare-card rl-card">
+                <div class="step-compare-head">
+                  <span>RL · 1 Q-Learning Step</span>
+                  <span>No model</span>
+                </div>
+                <div class="step-compare-mono">
+                  Observed: (${stateName(sSel)}, ${ACTIONS[aSel].arrow}) → (r=${obs.reward >= 0 ? `+` : ``}${obs.reward.toFixed(2)}, s′=${stateName(obs.next)})<br>
+                  Target = ${obs.reward.toFixed(2)} + ${g.toFixed(2)}×${obsNextV.toFixed(2)} = ${rlTarget.toFixed(3)} · other 3 actions untouched
+                </div>
+                <div class="step-compare-result">
+                  Q(${stateName(sSel)}, ${ACTIONS[aSel].arrow}): ${vOldS.toFixed(2)} → ${rlNewQ.toFixed(3)} (step α=${alpha.toFixed(2)})
+                </div>
+              </div>
+            </div>
           </div>
         `;
   }
@@ -1550,6 +1991,78 @@ function buildLearningCurveSvg(returns) {
       </svg>`;
 }
 
+function fitSlideColumns() {
+  const theory = document.getElementById(`slide-theory`);
+  const panel = document.getElementById(`grid-panel`);
+  if (!theory || !panel) return;
+
+  theory.style.fontSize = ``;
+  theory.style.zoom = ``;
+  panel.style.zoom = ``;
+
+  const board = panel.querySelector(`.grid-board`);
+  if (board) board.style.width = ``;
+
+  if (window.innerWidth <= 960) return;
+
+  // 1. Auto-size left column typography to largest size that fits height cleanly (keeps 100% width!)
+  const katexBlocks = theory.querySelectorAll(`.formula-katex`);
+  katexBlocks.forEach((el) => { el.style.fontSize = ``; });
+
+  if (theory.clientHeight > 0 && theory.scrollHeight > theory.clientHeight + 2) {
+    const basePx = parseFloat(getComputedStyle(theory).fontSize) || 18;
+    let lo = 0.66;
+    let hi = 1.0;
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) / 2;
+      theory.style.fontSize = `${(basePx * mid).toFixed(2)}px`;
+      if (theory.scrollHeight <= theory.clientHeight + 1) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    theory.style.fontSize = `${(basePx * lo).toFixed(2)}px`;
+  }
+
+  // Fit wide KaTeX equations cleanly inside their formula box without any scrollbars
+  katexBlocks.forEach((el) => {
+    const availW = el.clientWidth;
+    const neededW = el.scrollWidth;
+    if (availW > 0 && neededW > availW + 1) {
+      const ratio = Math.max(0.65, (availW / neededW) * 0.98);
+      el.style.fontSize = `${(ratio * 100).toFixed(1)}%`;
+    }
+  });
+
+  // 2. Auto-size 5x5 grid board to fill exact available square space inside right panel
+  const boardWrap = panel.querySelector(`.grid-board-wrap`);
+  if (board && boardWrap) {
+    const legend = boardWrap.querySelector(`.grid-legend`);
+    const legendH = legend ? legend.offsetHeight + 10 : 0;
+    const availW = boardWrap.clientWidth;
+    const availH = boardWrap.clientHeight - legendH;
+    if (availW > 0 && availH > 0) {
+      const size = Math.floor(Math.min(availW, availH));
+      board.style.width = `${Math.max(165, Math.min(540, size))}px`;
+    }
+  }
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+}
+
+function updateFullscreenButton() {
+  const btn = document.getElementById(`btn-fullscreen`);
+  if (!btn) return;
+  btn.textContent = document.fullscreenElement ? `✕ Exit` : `⛶ Present`;
+}
+
 function renderCurrentSlide() {
   const slide = SLIDES[appState.slideIndex];
   if (!slide) return;
@@ -1560,9 +2073,6 @@ function renderCurrentSlide() {
 
   const headerChip = document.getElementById(`section-chip`);
   if (headerChip) headerChip.textContent = slide.section;
-
-  const headerCounter = document.getElementById(`header-counter`);
-  if (headerCounter) headerCounter.textContent = `${slide.id} / ${SLIDES.length}`;
 
   const navCounter = document.getElementById(`nav-counter`);
   if (navCounter) navCounter.textContent = `${slide.id} / ${SLIDES.length} · ${slide.shortTitle}`;
@@ -1576,21 +2086,45 @@ function renderCurrentSlide() {
   const nextBtn = document.getElementById(`btn-next`);
   if (nextBtn) {
     nextBtn.disabled = appState.slideIndex === SLIDES.length - 1;
-    nextBtn.textContent = appState.slideIndex === SLIDES.length - 1 ? `End of Basics` : `Next →`;
+    nextBtn.textContent = appState.slideIndex === SLIDES.length - 1 ? `End` : `Next →`;
   }
+
+  requestAnimationFrame(fitSlideColumns);
 }
 
 document.addEventListener(`keydown`, function (e) {
   const tag = document.activeElement ? document.activeElement.tagName : ``;
   if (tag === `INPUT` || tag === `TEXTAREA` || tag === `SELECT`) return;
-  if (e.key === `ArrowRight`) {
+  if (e.key === `ArrowRight` || e.key === `PageDown` || e.key === ` `) {
     e.preventDefault();
     nextSlide();
-  } else if (e.key === `ArrowLeft`) {
+  } else if (e.key === `ArrowLeft` || e.key === `PageUp`) {
     e.preventDefault();
     prevSlide();
+  } else if (e.key === `Home`) {
+    e.preventDefault();
+    goToSlide(0);
+  } else if (e.key === `End`) {
+    e.preventDefault();
+    goToSlide(SLIDES.length - 1);
+  } else if (e.key === `f` || e.key === `F`) {
+    e.preventDefault();
+    toggleFullscreen();
   }
 });
+
+document.addEventListener(`fullscreenchange`, () => {
+  updateFullscreenButton();
+  requestAnimationFrame(fitSlideColumns);
+});
+
+window.addEventListener(`resize`, () => {
+  requestAnimationFrame(fitSlideColumns);
+});
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => requestAnimationFrame(fitSlideColumns));
+}
 
 // Initial render
 renderCurrentSlide();
